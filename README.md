@@ -82,7 +82,7 @@ Walk within 1.5 meters of floating wood, clay or stone to collect it automatical
 
 ## Workbench
 
-Walk within 3 meters of the table beside spawn and tap **Workbench**. Scroll to see all recipes. Tap a highlighted recipe to spend your own materials. Each build applies to the whole camp until restart, including anyone who joins later. The clock keeps running while the shop is open.
+Walk within 3 meters of the table beside spawn and tap **Build** above and to the left of Jump. Build appears even with an empty hand and leaves your selected item action available. Scroll to see all recipes. Tap a highlighted recipe to spend your own materials. Each build applies to the whole camp until restart, including anyone who joins later. The clock keeps running while the shop is open.
 
 | Tier | Build | Wood | Stone | Clay | Effect |
 | --- | --- | ---: | ---: | ---: | --- |

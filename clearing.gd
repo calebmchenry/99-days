@@ -145,6 +145,10 @@ func _physics_process(delta: float) -> void:
 	_follow()
 	fishing.track(player.position, yaw, pitch, ponds, controls.selected == "fishing_pole", delta)
 	shop.track(ground, yaw, reveal_radius)
+	if shop.in_range(ground):
+		controls.set_nearby_action("Build", shop.open)
+	else:
+		controls.set_nearby_action()
 	if ground.distance_squared_to(drop_center) > 25:
 		_refresh_drops(ground)
 	_update_drops(ground, delta)

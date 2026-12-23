@@ -1,6 +1,14 @@
 extends SceneTree
 
 
+func touch(pos: Vector2) -> void:
+	for pressed in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.position = pos
+		event.pressed = pressed
+		root.push_input(event, true)
+
+
 func click(button: Button) -> void:
 	for pressed in [true, false]:
 		var event := InputEventMouseButton.new()
@@ -30,7 +38,17 @@ func _initialize() -> void:
 	shop.craft.connect(func(id): orders.append(id))
 	await physics_frame
 	await process_frame
-	click(shop.prompt)
+	var pad = world.controls
+	if pad.nearby_label != "Build" or pad.selected != "":
+		printerr("Build should appear near the bench with empty hands")
+		quit(1)
+		return
+	touch(pad._slot_center(0))
+	touch(pad.nearby_center)
+	if pad.selected != "wood" or pad.is_processing() or not orders.is_empty():
+		printerr("Build should preserve the selection without dropping or crafting")
+		quit(1)
+		return
 	await process_frame
 	await process_frame
 	if not shop.panel.visible or world.controls.visible or not shop.buttons.bed.disabled:
@@ -73,9 +91,13 @@ func _initialize() -> void:
 		quit(1)
 		return
 	shop._toggle(false)
+	if pad.nearby_label != "Build" or pad.selected != "wood":
+		quit(1)
+		return
 	world.player.position.z = 9
 	world._physics_process(0.1)
-	if not world.controls.visible or shop.prompt.visible:
+	touch(pad.nearby_center)
+	if not pad.visible or pad.nearby_action.is_valid() or shop.panel.visible:
 		printerr("Walking away should hide the prompt")
 		quit(1)
 		return

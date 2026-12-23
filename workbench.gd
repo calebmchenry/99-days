@@ -14,7 +14,6 @@ const DETAILS := {
 	"brick_oven": "Build a brick oven beside camp",
 }
 
-var prompt: Button
 var panel := PanelContainer.new()
 var title := Label.new()
 var supplies := Label.new()
@@ -56,10 +55,6 @@ func _button(caption: String) -> Button:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
-	prompt = _button("Workbench")
-	add_child(prompt)
-	prompt.hide()
-	prompt.pressed.connect(_toggle.bind(true))
 	add_child(panel)
 	panel.hide()
 	panel.add_theme_stylebox_override("panel", _style("10232b"))
@@ -86,16 +81,21 @@ func _ready() -> void:
 
 
 func _layout() -> void:
-	prompt.size = Vector2(154, 44)
-	prompt.position = Vector2((size.x - prompt.size.x) / 2, 68)
 	panel.size = Vector2(420, 506).min(size - Vector2(16, 16))
 	panel.position = (size - panel.size) / 2
 	queue_redraw()
 
 
+func in_range(ground: Vector2) -> bool:
+	return radius > 0 and ground.distance_to(origin) <= radius
+
+
+func open() -> void:
+	_toggle(true)
+
+
 func _toggle(active: bool) -> void:
 	panel.visible = active
-	prompt.visible = not active
 	shopping.emit(active)
 	queue_redraw()
 
@@ -140,7 +140,6 @@ func sync(bench: Dictionary, inventory: Dictionary, items: Array) -> void:
 
 
 func track(ground: Vector2, yaw: float, extent: float) -> void:
-	prompt.visible = not panel.visible and radius > 0 and ground.distance_to(origin) <= radius
 	if mapped and (player != ground or facing != yaw or map_radius != extent):
 		player = ground
 		facing = yaw

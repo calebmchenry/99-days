@@ -20,6 +20,9 @@ const MOUSE := -2
 var stick_center := Vector2(84, 316)
 var jump_center := Vector2(331, 316)
 var action_center := Vector2.ZERO
+var nearby_center := Vector2.ZERO
+var nearby_label := ""
+var nearby_action := Callable()
 var slot_spacing := 0.0
 var next_fish := ""
 var fishing_state := "idle"
@@ -54,6 +57,7 @@ func _layout() -> void:
 	stick_center = Vector2(84, control_y)
 	jump_center = Vector2(size.x - 69, control_y)
 	action_center = jump_center + Vector2(0, -94)
+	nearby_center = action_center + Vector2.LEFT * 86
 	var margin := 12 if size.x < COMPACT_WIDTH else 150
 	slot_spacing = minf(62, (size.x - 2 * margin) / SLOT_COUNT)
 	_reset()
@@ -85,6 +89,13 @@ func _reset() -> void:
 	movement = Vector2.ZERO
 	camera_fingers.clear()
 	_cancel_drop()
+
+
+func set_nearby_action(label := "", action := Callable()) -> void:
+	if nearby_label != label or nearby_action != action:
+		nearby_label = label
+		nearby_action = action
+		queue_redraw()
 
 
 func set_shopping(active: bool) -> void:
@@ -126,6 +137,9 @@ func _touch(id: int, pos: Vector2, pressed: bool) -> void:
 		if id == drop_id:
 			_cancel_drop()
 		camera_fingers.erase(id)
+	elif nearby_action.is_valid() and pos.distance_to(nearby_center) <= ACTION_RADIUS + 6:
+		get_viewport().set_input_as_handled()
+		nearby_action.call()
 	elif selected != "" and pos.distance_to(action_center) <= ACTION_RADIUS + 6:
 		if selected in TOOLS:
 			if swing_id == -1:
@@ -196,25 +210,34 @@ func _draw() -> void:
 	draw_polyline(PackedVector2Array([Vector2(-14, -2), Vector2(0, -16), Vector2(14, -2)]), arrow, 5, true)
 	draw_line(Vector2(0, -14), Vector2(0, 11), arrow, 5, true)
 	draw_line(Vector2(-14, 18), Vector2(14, 18), arrow, 3, true)
+	if nearby_action.is_valid():
+		_draw_action_button(nearby_center, nearby_label, false)
 	if selected != "":
 		_draw_action()
 	_draw_inventory()
 
 
-func _draw_action() -> void:
-	draw_set_transform(action_center)
+func _draw_action_button(center: Vector2, label: String, pressed: bool) -> void:
+	draw_set_transform(center)
 	var cream := Color("fff1d6")
-	var font := ThemeDB.fallback_font
-	var pressed := swing_id != -1 or (selected == "fishing_pole" and fishing_state == "bite")
 	draw_circle(Vector2.ZERO, ACTION_RADIUS, Color("ffb456") if pressed else Color("10232bdb"), true, -1, true)
 	draw_circle(Vector2.ZERO, ACTION_RADIUS, cream, false, 2, true)
+	if label != "":
+		draw_string(ThemeDB.fallback_font, Vector2(-34, 6), label, HORIZONTAL_ALIGNMENT_CENTER, 68, 16,
+				Color("10232b") if pressed else cream)
+
+
+func _draw_action() -> void:
 	if selected in TOOLS:
 		var label := "Swing"
 		if selected == "fishing_pole":
 			label = "Cast" if fishing_state == "idle" else "Hook"
-		draw_string(font, Vector2(-34, 6), label, HORIZONTAL_ALIGNMENT_CENTER, 68, 16,
-				Color("10232b") if pressed else cream)
+		var pressed := swing_id != -1 or (selected == "fishing_pole" and fishing_state == "bite")
+		_draw_action_button(action_center, label, pressed)
 		return
+	_draw_action_button(action_center, "", false)
+	var cream := Color("fff1d6")
+	var font := ThemeDB.fallback_font
 	if selected == "fish":
 		draw_string(font, Vector2(-55, -42), next_fish, HORIZONTAL_ALIGNMENT_CENTER, 110, 16, cream)
 	var remaining := HOLD_MS
