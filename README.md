@@ -45,7 +45,9 @@ Stop the server with Ctrl+C. Use `make web` to rebuild while serving, then reloa
 - Tap the lower-right arrow to jump. Land before jumping again.
 - On desktop, use the arrow keys, mouse drag, scroll wheel, and Space.
 
-The clearing is a flat test area with a circular movement boundary. Each browser controls its own pill locally. The lobby, player count, and clock are shared. Other players’ positions are not yet synchronized.
+The campfire sits at the center of a flat clearing. Fog hides the terrain beyond the fire’s reach and stops players even when jumping. Sessions start at tier 1. Upgrading is still unimplemented. To preview a larger clearing, change the game tier in `server/session.js` and restart the server. The prototype radii in `clearing.gd` are 9, 15, and 22 meters.
+
+Each browser controls its own pill locally. The lobby, player count, and clock are shared. Other players’ positions are not yet synchronized.
 
 ## First playable milestone
 

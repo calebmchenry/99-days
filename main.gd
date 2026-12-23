@@ -152,6 +152,7 @@ func _show_session(data: Dictionary) -> void:
 		if not clearing:
 			clearing = Clearing.new()
 			add_child(clearing)
+		clearing.set_fire_tier(int(data.get("fireTier", 1)))
 		var count: int = data.players.size()
 		detail = "1 player at camp" if count == 1 else "%d players at camp" % count
 	queue_redraw()
@@ -161,7 +162,7 @@ func _draw() -> void:
 	if phase == "game":
 		draw_set_transform(Vector2(size.x / 2, 0))
 		_center_text(heading + "  ·  " + countdown, 30, 19, Color("fff1d6"))
-		_center_text(detail, 51, 15, Color.WHITE)
+		_center_text("Fire tier %d  ·  %s" % [clearing.fire_tier if clearing else 1, detail], 51, 15, Color.WHITE)
 		return
 	var sky := Color("10232b")
 	draw_rect(Rect2(Vector2.ZERO, size), sky)

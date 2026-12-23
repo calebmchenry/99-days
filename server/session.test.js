@@ -39,7 +39,10 @@ test('one HTTPS port serves the Web export and runs a leader-controlled lobby', 
   async function session(peer, id, players, phase = 'lobby') {
     const [data] = await once(peer, 'message');
     const expected = { type: 'session', id, phase, players, leader: players[0] };
-    if (phase === 'game') expected.elapsedMs = now - 5000;
+    if (phase === 'game') {
+      expected.elapsedMs = now - 5000;
+      expected.fireTier = 1;
+    }
     assert.deepEqual(JSON.parse(data), expected);
   }
 

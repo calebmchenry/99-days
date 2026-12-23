@@ -48,9 +48,10 @@ export function createSession(tls, now = () => performance.now()) {
     if (!players.length) startedAt = null;
     const phase = startedAt === null ? 'lobby' : 'game';
     const elapsedMs = startedAt === null ? undefined : now() - startedAt;
+    const fireTier = phase === 'game' ? 1 : undefined;
     for (const peer of room.clients) {
       if (peer.readyState === WebSocket.OPEN) {
-        peer.send(JSON.stringify({ type: 'session', id: peer.id, phase, elapsedMs, players, leader: players[0] }));
+        peer.send(JSON.stringify({ type: 'session', id: peer.id, phase, elapsedMs, fireTier, players, leader: players[0] }));
       }
     }
   }
