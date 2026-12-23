@@ -181,6 +181,15 @@ func _send_position(kind: String, ground: Vector2) -> void:
 		socket.send_text(JSON.stringify({"type": kind, "x": ground.x, "z": ground.y}))
 
 
+func _drop_item(kind: String) -> void:
+	if socket.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		return
+	var pos: Vector3 = clearing.player.position
+	var ground := Vector2(pos.x, pos.z) + Vector2.UP.rotated(-clearing.yaw)
+	ground = ground.limit_length(clearing.reveal_radius - clearing.PLAYER_RADIUS)
+	socket.send_text(JSON.stringify({"type": "drop", "kind": kind, "x": ground.x, "z": ground.y}))
+
+
 func _show_session(data: Dictionary) -> void:
 	phase = data.phase
 	roster.visible = phase == "lobby"
@@ -219,6 +228,7 @@ func _show_session(data: Dictionary) -> void:
 			add_child(clearing)
 			clearing.pickup_requested.connect(func(pos): _send_position("pickup", pos))
 			clearing.safety_changed.connect(_report_safety)
+			clearing.controls.drop_requested.connect(_drop_item)
 		if data.has("items"):
 			clearing.sync_items(data.items, data.pickupRadius)
 			clearing.controls.set_inventory(data.inventory)

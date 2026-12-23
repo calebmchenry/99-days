@@ -3,15 +3,23 @@ extends Control
 signal orbit(delta: Vector2)
 signal zoom(factor: float)
 signal jump
+signal drop_requested(kind: String)
 
 const STICK_RADIUS := 54.0
 const JUMP_RADIUS := 39.0
+const DROP_RADIUS := 34.0
+const HOLD_MS := 3000
 const SLOT_COUNT := 8
 const COMPACT_WIDTH := 640
 const MOUSE := -2
 
 var stick_center := Vector2(84, 316)
 var jump_center := Vector2(331, 316)
+var drop_center := Vector2.ZERO
+var slot_spacing := 0.0
+var selected := ""
+var drop_id := -1
+var hold_started := 0
 var movement := Vector2.ZERO
 var stick_id := -1
 var jump_id := -1
@@ -38,7 +46,29 @@ func _layout() -> void:
 	var control_y := size.y - (140 if size.x < COMPACT_WIDTH else 84)
 	stick_center = Vector2(84, control_y)
 	jump_center = Vector2(size.x - 69, control_y)
+	drop_center = jump_center + Vector2(0, -94)
+	var margin := 12 if size.x < COMPACT_WIDTH else 150
+	slot_spacing = minf(62, (size.x - 2 * margin) / SLOT_COUNT)
 	_reset()
+
+
+func _slot_center(index: int) -> Vector2:
+	var offset := (index - (SLOT_COUNT - 1) / 2.0) * slot_spacing
+	return Vector2(size.x / 2 + offset, size.y - 42)
+
+
+func _cancel_drop() -> void:
+	drop_id = -1
+	set_process(false)
+	queue_redraw()
+
+
+func _process(_delta: float) -> void:
+	if Time.get_ticks_msec() - hold_started >= HOLD_MS:
+		_cancel_drop()
+		drop_requested.emit(selected)
+	else:
+		queue_redraw()
 
 
 func _reset() -> void:
@@ -46,7 +76,7 @@ func _reset() -> void:
 	jump_id = -1
 	movement = Vector2.ZERO
 	camera_fingers.clear()
-	queue_redraw()
+	_cancel_drop()
 
 
 func _input(event: InputEvent) -> void:
@@ -77,7 +107,14 @@ func _touch(id: int, pos: Vector2, pressed: bool) -> void:
 			movement = Vector2.ZERO
 		if id == jump_id:
 			jump_id = -1
+		if id == drop_id:
+			_cancel_drop()
 		camera_fingers.erase(id)
+	elif selected != "" and pos.distance_to(drop_center) <= DROP_RADIUS + 6:
+		if drop_id == -1:
+			drop_id = id
+			hold_started = Time.get_ticks_msec()
+			set_process(true)
 	elif pos.distance_to(stick_center) <= STICK_RADIUS + 12:
 		if stick_id == -1:
 			stick_id = id
@@ -86,8 +123,15 @@ func _touch(id: int, pos: Vector2, pressed: bool) -> void:
 		if jump_id == -1:
 			jump_id = id
 			jump.emit()
-	elif camera_fingers.size() < 2:
-		camera_fingers[id] = pos
+	else:
+		var hit := Vector2.ONE * slot_spacing
+		for i in SLOT_COUNT:
+			if Rect2(_slot_center(i) - hit / 2, hit).has_point(pos):
+				_cancel_drop()
+				selected = slots[i] if i < slots.size() else ""
+				return
+		if camera_fingers.size() < 2:
+			camera_fingers[id] = pos
 	queue_redraw()
 
 
@@ -96,6 +140,9 @@ func _drag(id: int, pos: Vector2) -> void:
 		var offset := (pos - stick_center) / STICK_RADIUS
 		movement = offset.limit_length() if offset.length() > 0.1 else Vector2.ZERO
 		queue_redraw()
+	elif id == drop_id:
+		if pos.distance_to(drop_center) > DROP_RADIUS + 6:
+			_cancel_drop()
 	elif camera_fingers.has(id):
 		var previous: Vector2 = camera_fingers[id]
 		camera_fingers[id] = pos
@@ -121,7 +168,25 @@ func _draw() -> void:
 	draw_polyline(PackedVector2Array([Vector2(-14, -2), Vector2(0, -16), Vector2(14, -2)]), arrow, 5, true)
 	draw_line(Vector2(0, -14), Vector2(0, 11), arrow, 5, true)
 	draw_line(Vector2(-14, 18), Vector2(14, 18), arrow, 3, true)
+	if selected != "":
+		_draw_drop()
 	_draw_inventory()
+
+
+func _draw_drop() -> void:
+	draw_set_transform(drop_center)
+	var cream := Color("fff1d6")
+	var font := ThemeDB.fallback_font
+	draw_circle(Vector2.ZERO, DROP_RADIUS, Color("10232bdb"), true, -1, true)
+	draw_circle(Vector2.ZERO, DROP_RADIUS, cream, false, 2, true)
+	var remaining := HOLD_MS
+	if drop_id != -1:
+		remaining = maxi(0, HOLD_MS - (Time.get_ticks_msec() - hold_started))
+		var end := -PI / 2 + TAU * (1.0 - float(remaining) / HOLD_MS)
+		draw_arc(Vector2.ZERO, DROP_RADIUS, -PI / 2, end, 64, Color("ffb456"), 5, true)
+	draw_string(font, Vector2(-34, -1), "Drop", HORIZONTAL_ALIGNMENT_CENTER, 68, 16, cream)
+	var hint := "Hold 3s" if drop_id == -1 else "%.1fs" % (remaining / 1000.0)
+	draw_string(font, Vector2(-34, 16), hint, HORIZONTAL_ALIGNMENT_CENTER, 68, 12, Color("ffce78"))
 
 
 func set_inventory(counts: Dictionary) -> void:
@@ -133,6 +198,9 @@ func set_inventory(counts: Dictionary) -> void:
 		var gained := int(counts[kind]) - int(inventory.get(kind, 0))
 		if gained > 0:
 			gains.append("+%d %s" % [gained, kind.capitalize()])
+	if selected != "" and selected not in slots:
+		selected = ""
+		_cancel_drop()
 	inventory = counts
 	if not gains.is_empty():
 		pickup_text = "  ".join(gains)
@@ -148,16 +216,14 @@ func _draw_inventory() -> void:
 		draw_set_transform(center)
 		draw_string_outline(font, Vector2(-85, -88), pickup_text, HORIZONTAL_ALIGNMENT_CENTER, 170, 16, 5, Color("10232b"))
 		draw_string(font, Vector2(-85, -88), pickup_text, HORIZONTAL_ALIGNMENT_CENTER, 170, 16, cream)
-	var margin := 12 if size.x < COMPACT_WIDTH else 150
-	var spacing := minf(62, (size.x - 2 * margin) / SLOT_COUNT)
-	var scale_factor := Vector2.ONE * (spacing / 62)
+	var scale_factor := Vector2.ONE * (slot_spacing / 62)
 	for i in SLOT_COUNT:
-		var offset := (i - (SLOT_COUNT - 1) / 2.0) * spacing
-		draw_set_transform(center + Vector2(offset, 0), 0, scale_factor)
+		draw_set_transform(_slot_center(i), 0, scale_factor)
 		var slot := Rect2(-28, -28, 56, 56)
-		draw_rect(slot, Color("10232bdb"))
 		var occupied := i < slots.size()
-		draw_rect(slot, Color("ffb456") if occupied else Color("fff1d680"), false, 2)
+		var active := occupied and slots[i] == selected
+		draw_rect(slot, Color("734a25") if active else Color("10232bdb"))
+		draw_rect(slot, Color("ffb456") if active else Color("fff1d680"), false, 4 if active else 2)
 		if not occupied:
 			continue
 		var kind := slots[i]

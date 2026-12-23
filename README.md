@@ -44,6 +44,7 @@ Stop the server with Ctrl+C. Use `make web` to rebuild while serving, then reloa
 - Drag the lower-left joystick to move relative to the camera. Push farther to move faster.
 - Drag outside the buttons to orbit the pill. Pinch with two fingers outside the buttons to zoom. You can keep moving while adjusting the camera.
 - Tap the lower-right arrow to jump. Land before jumping again.
+- Tap a stack to select it. Hold **Drop** above Jump for 3 seconds to leave one item in front of you. Release early or slide off to cancel. Teammates can collect it immediately. You can collect it again after 2 seconds, so move away to leave it behind.
 - On desktop, use the arrow keys, mouse drag, scroll wheel, and Space.
 
 ## Surviving the night
@@ -60,7 +61,7 @@ Trees drop 1–3 logs each on Day 1. At sunrise, a tree drops another 1–3 only
 
 ## Gathering supplies
 
-Walk within 1.5 meters of floating wood or stone to collect it automatically. The eight inventory slots start empty. Each new resource fills the next slot, and repeat pickups stack there. The server checks the reported ground position and awards each item once. Leaving returns your items to their original spots. Reconnecting starts you with empty slots. Items cannot be spent yet.
+Walk within 1.5 meters of floating wood or stone to collect it automatically. The eight inventory slots start empty. Each new resource fills the next slot, and repeat pickups stack there. The server checks the reported ground position and awards each item once. Leaving returns carried items to their last pickup spots. Reconnecting starts you with empty slots. Items cannot be spent yet.
 
 The campfire sits at the center of a flat clearing. A dotted circle marks the safe area at 10 meters from the fire, growing by 1 meter per tier. Fog hides the terrain beyond the fire’s reach and stops players even when jumping. Sessions start at tier 1. Upgrading is still unimplemented. To preview a larger clearing, change the game tier in `server/session.js` and restart the server. The prototype radii in `clearing.gd` are 30, 60, and 90 meters.
 

@@ -147,6 +147,37 @@ test('nearby drops stack privately and can only be claimed once', { timeout: 500
   const fresh = day.items.filter(item => item.tree === 0);
   assert.ok(fresh.length >= 1 && fresh.length <= 3);
   assert.ok(fresh.every(item => item.id >= initial.items.length));
+
+  const spot = { x: 0, z: 0 };
+  const drop = JSON.stringify({ type: 'drop', kind: 'wood', ...spot });
+  other.send(drop);
+  const [dropped, visible] = await pair();
+  assert.equal(dropped.inventory.wood, harvest.length - 1);
+  assert.deepEqual(visible.items.find(item => item.id === harvest[0].id),
+    { id: harvest[0].id, kind: 'wood', ...spot });
+  // Wait for the server to handle the blocked attempt before the teammate tries.
+  async function blockedPickup(peer) {
+    let received = false;
+    const onMessage = () => { received = true; };
+    peer.on('message', onMessage);
+    peer.send(pickup(spot));
+    peer.ping();
+    await once(peer, 'pong');
+    peer.off('message', onMessage);
+    assert.equal(received, false);
+  }
+  await blockedPickup(other);
+  late.send(pickup(spot));
+  const [, teammate] = await pair();
+  assert.equal(teammate.inventory.wood, 1);
+  late.send(drop);
+  await pair();
+  now += 1999;
+  await blockedPickup(late);
+  now += 1;
+  late.send(pickup(spot));
+  const [, reclaimed] = await pair();
+  assert.equal(reclaimed.inventory.wood, 1);
 });
 
 test('night damage, team loss and a fresh shared restart', { timeout: 5000 }, async t => {

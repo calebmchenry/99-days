@@ -66,6 +66,7 @@ export function createSession(tls, now = () => performance.now()) {
   let drops = [];
   let density = 'normal';
   const owners = new Map();
+  const pickupLocks = new Map();
 
   function resetPlayer(peer) {
     peer.health = 100;
@@ -77,6 +78,7 @@ export function createSession(tls, now = () => performance.now()) {
     daysSurvived = null;
     lastTick = 0;
     owners.clear();
+    pickupLocks.clear();
     trees = generateTrees(fireTier, density);
     drops = [...stones];
     dropWood(trees, drops, owners);
@@ -162,19 +164,35 @@ export function createSession(tls, now = () => performance.now()) {
       worldTick();
       if (!peer.health) return;
 
-      // Movement is local. Only accept a position, never a client-provided item or count.
+      // Positions come from local movement. Ownership and stack counts stay on the server.
       let request;
       try { request = JSON.parse(message); } catch { return; }
-      if (request?.type !== 'pickup' && request?.type !== 'position') return;
+      if (!['pickup', 'position', 'drop'].includes(request?.type)) return;
       const { x, z } = request;
       if (!Number.isFinite(x) || !Number.isFinite(z)) return;
       if (request.type === 'position') {
         peer.exposed = Math.hypot(x, z) > safeRadius;
         return;
       }
+      if (request.type === 'drop') {
+        if (Math.hypot(x, z) > fireTier * 30) return;
+        for (const [id, owner] of owners) {
+          if (owner !== peer || drops[id].kind !== request.kind) continue;
+          owners.delete(id);
+          // A collected log no longer counts against its tree's sunrise harvest.
+          drops[id] = { id, kind: drops[id].kind, x, z };
+          pickupLocks.set(id, { player: peer.id, until: now() + 2000 });
+          publish();
+          break;
+        }
+        return;
+      }
       const before = owners.size;
       for (const item of drops) {
         if (!owners.has(item.id) && Math.hypot(x - item.x, z - item.z) <= pickupRadius) {
+          const lock = pickupLocks.get(item.id);
+          if (lock?.player === peer.id && now() < lock.until) continue;
+          pickupLocks.delete(item.id);
           owners.set(item.id, peer);
         }
       }
