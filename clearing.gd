@@ -18,7 +18,6 @@ var controls := preload("res://controls.gd").new()
 var shop := preload("res://workbench.gd").new()
 var bench: Node3D
 var bed: Node3D
-var reach := {}
 var exposed := false
 var player := Node3D.new()
 var camera := Camera3D.new()
@@ -135,7 +134,6 @@ func sync_items(items: Array, radius: float) -> void:
 		var id := int(item.id)
 		if not drops.has(id):
 			var drop := _make_drop(item.kind)
-			drop.set_meta("kind", item.kind)
 			add_child(drop)
 			drop.position = Vector3(item.x, 0.55, item.z)
 			drops[id] = drop
@@ -173,7 +171,7 @@ func _update_drops(ground: Vector2, delta: float) -> void:
 		drop.position.y = 0.56 + sin(time * 3 + id) * 0.1
 		drop.rotation.y = time * 1.6 + id
 		var pos := Vector2(drop.position.x, drop.position.z)
-		if pickup_delay <= 0 and ground.distance_to(pos) <= reach.get(drop.get_meta("kind"), pickup_radius):
+		if pickup_delay <= 0 and ground.distance_to(pos) <= pickup_radius:
 			# One request covers the entire radius. Wait for the shared snapshot.
 			pickup_delay = 0.25
 			pickup_requested.emit(ground)
@@ -329,7 +327,6 @@ func _box(parent: Node3D, dimensions: Vector3, pos: Vector3, color: String) -> v
 
 
 func sync_workbench(data: Dictionary) -> void:
-	reach = data.reach
 	shop.sync(data.workbench, data.inventory, data.items)
 	if not bench:
 		bench = Node3D.new()

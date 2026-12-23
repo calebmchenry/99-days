@@ -44,7 +44,8 @@ Stop the server with Ctrl+C. Use `make web` to rebuild while serving, then reloa
 - Drag the lower-left joystick to move relative to the camera. Push farther to move faster.
 - Drag outside the buttons to orbit the pill. Pinch with two fingers outside the buttons to zoom. You can keep moving while adjusting the camera.
 - Tap the lower-right arrow to jump. Land before jumping again.
-- Tap a stack to select it. Hold **Drop** above Jump for 3 seconds to leave one item in front of you. Release early or slide off to cancel. Teammates can collect it immediately. You can collect it again after 2 seconds, so move away to leave it behind.
+- Tap a crafted tool to show **Swing** above Jump. Swing gives button feedback only. Everyone gets a copy of each tool, and tools stay in the inventory for the run.
+- Tap a wood or stone stack to select it. Hold **Drop** above Jump for 3 seconds to leave one item in front of you. Release early or slide off to cancel. Teammates can collect it immediately. You can collect it again after 2 seconds, so move away to leave it behind.
 - On desktop, use the arrow keys, mouse drag, scroll wheel, and Space.
 
 ## Surviving the night
@@ -70,11 +71,11 @@ Walk within 3 meters of the table beside spawn and tap **Workbench**. Scroll to 
 | Tier | Build | Wood | Stone | Effect |
 | --- | --- | ---: | ---: | --- |
 | 1 | Map | 1 | 0 | Shows you in green, fire in orange, logs in gold and stones in blue. |
-| 1 | Axe | 2 | 1 | Doubles wood pickup range to 3 meters. |
+| 1 | Axe | 2 | 1 | Adds a selectable tool to every inventory. |
 | 1 | Upgrade to tier 2 | 3 | 1 | Unlocks the bed, pickaxe and shovel. |
 | 2 | Bed | 4 | 0 | Restores up to 25 HP at sunrise for each survivor inside the safe circle. |
-| 2 | Pickaxe | 2 | 1 | Doubles stone pickup range to 3 meters. |
-| 2 | Shovel | 1 | 1 | Adds a stone beside the bench each sunrise if fewer than five are on the ground. |
+| 2 | Pickaxe | 2 | 1 | Adds a selectable tool to every inventory. |
+| 2 | Shovel | 1 | 1 | Adds a selectable tool to every inventory. |
 
 ## Campfire
 

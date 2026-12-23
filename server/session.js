@@ -97,9 +97,6 @@ export function createSession(tls, now = () => performance.now()) {
   let drops = [];
   const built = new Set();
   const tier = () => built.has('upgrade') ? 2 : 1;
-  function reach(kind) {
-    return built.has(kind === 'wood' ? 'axe' : 'pickaxe') ? 3 : pickupRadius;
-  }
 
   // A null owner marks a spent drop, keeping IDs stable across harvests.
   const owners = new Map();
@@ -170,10 +167,6 @@ export function createSession(tls, now = () => performance.now()) {
           if (peer.socket && peer.health > 0 && !peer.exposed) peer.health = Math.min(100, peer.health + 25);
         }
       }
-      const looseStones = drops.filter(item => item.kind === 'stone' && !owners.has(item.id));
-      if (built.has('shovel') && looseStones.length < stones.length) {
-        drops.push({ id: drops.length, kind: 'stone', x: bench.x, z: bench.z - 1 });
-      }
     }
     // If a delayed tick wipes the team, score the last lethal hit, even after sunrise.
     if (damage || drops.length !== before || (sunrise && built.has('bed'))) {
@@ -209,7 +202,6 @@ export function createSession(tls, now = () => performance.now()) {
           ...(items && {
             trees, fireTier, health: peer.health, living,
             workbench: { ...bench, recipes, tier: tier(), built: [...built] },
-            reach: { wood: reach('wood'), stone: reach('stone') },
           }),
           ...(phase === 'lost' && { daysSurvived }),
           items, inventory, pickupRadius: items ? pickupRadius : undefined,
@@ -276,7 +268,7 @@ export function createSession(tls, now = () => performance.now()) {
       }
       const before = owners.size;
       for (const item of drops) {
-        if (!owners.has(item.id) && Math.hypot(x - item.x, z - item.z) <= reach(item.kind)) {
+        if (!owners.has(item.id) && Math.hypot(x - item.x, z - item.z) <= pickupRadius) {
           const lock = pickupLocks.get(item.id);
           if (lock?.player === peer.id && now() < lock.until) continue;
           pickupLocks.delete(item.id);

@@ -16,7 +16,7 @@ func _initialize() -> void:
 	root.add_child(game)
 	var session := {
 		"phase": "game", "players": [1], "items": [], "pickupRadius": 1.5,
-		"reach": {"wood": 1.5, "stone": 1.5}, "inventory": {"wood": 3, "stone": 1},
+		"inventory": {"wood": 3, "stone": 1},
 		"workbench": {"x": -2, "z": 3.5, "radius": 3, "tier": 1, "built": [], "recipes": []}
 	}
 	for id in ["map", "axe", "upgrade", "bed", "pickaxe", "shovel"]:
@@ -40,9 +40,13 @@ func _initialize() -> void:
 		printerr("Shop must fit the viewport and send one order per click")
 		quit(1)
 		return
-	session.workbench.built = ["map", "upgrade"]
+	session.workbench.built = ["map", "upgrade", "axe"]
 	session.workbench.tier = 2
 	game._show_session(session)
+	if world.controls.slots != ["wood", "stone", "axe"]:
+		printerr("Only tools should appear alongside supplies")
+		quit(1)
+		return
 	if not shop.mapped or not shop.buttons.map.disabled or shop.buttons.bed.disabled:
 		printerr("Shared builds should update the open shop")
 		quit(1)

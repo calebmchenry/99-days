@@ -3,11 +3,13 @@ extends Control
 signal orbit(delta: Vector2)
 signal zoom(factor: float)
 signal jump
+signal swing(tool: String)
 signal drop_requested(kind: String)
 
 const STICK_RADIUS := 54.0
 const JUMP_RADIUS := 39.0
-const DROP_RADIUS := 34.0
+const ACTION_RADIUS := 34.0
+const TOOLS := ["axe", "pickaxe", "shovel"]
 const HOLD_MS := 3000
 const SLOT_COUNT := 8
 const COMPACT_WIDTH := 640
@@ -15,9 +17,10 @@ const MOUSE := -2
 
 var stick_center := Vector2(84, 316)
 var jump_center := Vector2(331, 316)
-var drop_center := Vector2.ZERO
+var action_center := Vector2.ZERO
 var slot_spacing := 0.0
 var selected := ""
+var swing_id := -1
 var drop_id := -1
 var hold_started := 0
 var movement := Vector2.ZERO
@@ -46,7 +49,7 @@ func _layout() -> void:
 	var control_y := size.y - (140 if size.x < COMPACT_WIDTH else 84)
 	stick_center = Vector2(84, control_y)
 	jump_center = Vector2(size.x - 69, control_y)
-	drop_center = jump_center + Vector2(0, -94)
+	action_center = jump_center + Vector2(0, -94)
 	var margin := 12 if size.x < COMPACT_WIDTH else 150
 	slot_spacing = minf(62, (size.x - 2 * margin) / SLOT_COUNT)
 	_reset()
@@ -74,6 +77,7 @@ func _process(_delta: float) -> void:
 func _reset() -> void:
 	stick_id = -1
 	jump_id = -1
+	swing_id = -1
 	movement = Vector2.ZERO
 	camera_fingers.clear()
 	_cancel_drop()
@@ -113,11 +117,17 @@ func _touch(id: int, pos: Vector2, pressed: bool) -> void:
 			movement = Vector2.ZERO
 		if id == jump_id:
 			jump_id = -1
+		if id == swing_id:
+			swing_id = -1
 		if id == drop_id:
 			_cancel_drop()
 		camera_fingers.erase(id)
-	elif selected != "" and pos.distance_to(drop_center) <= DROP_RADIUS + 6:
-		if drop_id == -1:
+	elif selected != "" and pos.distance_to(action_center) <= ACTION_RADIUS + 6:
+		if selected in TOOLS:
+			if swing_id == -1:
+				swing_id = id
+				swing.emit(selected)
+		elif drop_id == -1:
 			drop_id = id
 			hold_started = Time.get_ticks_msec()
 			set_process(true)
@@ -134,6 +144,7 @@ func _touch(id: int, pos: Vector2, pressed: bool) -> void:
 		for i in SLOT_COUNT:
 			if Rect2(_slot_center(i) - hit / 2, hit).has_point(pos):
 				_cancel_drop()
+				swing_id = -1
 				selected = slots[i] if i < slots.size() else ""
 				return
 		if camera_fingers.size() < 2:
@@ -147,7 +158,7 @@ func _drag(id: int, pos: Vector2) -> void:
 		movement = offset.limit_length() if offset.length() > 0.1 else Vector2.ZERO
 		queue_redraw()
 	elif id == drop_id:
-		if pos.distance_to(drop_center) > DROP_RADIUS + 6:
+		if pos.distance_to(action_center) > ACTION_RADIUS + 6:
 			_cancel_drop()
 	elif camera_fingers.has(id):
 		var previous: Vector2 = camera_fingers[id]
@@ -175,27 +186,36 @@ func _draw() -> void:
 	draw_line(Vector2(0, -14), Vector2(0, 11), arrow, 5, true)
 	draw_line(Vector2(-14, 18), Vector2(14, 18), arrow, 3, true)
 	if selected != "":
-		_draw_drop()
+		_draw_action()
 	_draw_inventory()
 
 
-func _draw_drop() -> void:
-	draw_set_transform(drop_center)
+func _draw_action() -> void:
+	draw_set_transform(action_center)
 	var cream := Color("fff1d6")
 	var font := ThemeDB.fallback_font
-	draw_circle(Vector2.ZERO, DROP_RADIUS, Color("10232bdb"), true, -1, true)
-	draw_circle(Vector2.ZERO, DROP_RADIUS, cream, false, 2, true)
+	var pressed := swing_id != -1
+	draw_circle(Vector2.ZERO, ACTION_RADIUS, Color("ffb456") if pressed else Color("10232bdb"), true, -1, true)
+	draw_circle(Vector2.ZERO, ACTION_RADIUS, cream, false, 2, true)
+	if selected in TOOLS:
+		draw_string(font, Vector2(-34, 6), "Swing", HORIZONTAL_ALIGNMENT_CENTER, 68, 16,
+				Color("10232b") if pressed else cream)
+		return
 	var remaining := HOLD_MS
 	if drop_id != -1:
 		remaining = maxi(0, HOLD_MS - (Time.get_ticks_msec() - hold_started))
 		var end := -PI / 2 + TAU * (1.0 - float(remaining) / HOLD_MS)
-		draw_arc(Vector2.ZERO, DROP_RADIUS, -PI / 2, end, 64, Color("ffb456"), 5, true)
+		draw_arc(Vector2.ZERO, ACTION_RADIUS, -PI / 2, end, 64, Color("ffb456"), 5, true)
 	draw_string(font, Vector2(-34, -1), "Drop", HORIZONTAL_ALIGNMENT_CENTER, 68, 16, cream)
 	var hint := "Hold 3s" if drop_id == -1 else "%.1fs" % (remaining / 1000.0)
 	draw_string(font, Vector2(-34, 16), hint, HORIZONTAL_ALIGNMENT_CENTER, 68, 12, Color("ffce78"))
 
 
-func set_inventory(counts: Dictionary) -> void:
+func set_inventory(resources: Dictionary, built: Array = []) -> void:
+	var counts := resources.duplicate()
+	for kind in built:
+		if kind in TOOLS:
+			counts[kind] = 1
 	var gains := PackedStringArray()
 	slots = slots.filter(func(kind): return counts.get(kind, 0) > 0)
 	for kind in counts:
@@ -206,6 +226,7 @@ func set_inventory(counts: Dictionary) -> void:
 			gains.append("+%d %s" % [gained, kind.capitalize()])
 	if selected != "" and selected not in slots:
 		selected = ""
+		swing_id = -1
 		_cancel_drop()
 	inventory = counts
 	if not gains.is_empty():
@@ -233,7 +254,9 @@ func _draw_inventory() -> void:
 		if not occupied:
 			continue
 		var kind := slots[i]
-		if kind == "wood":
+		if kind in TOOLS:
+			_draw_tool(kind)
+		elif kind == "wood":
 			draw_line(Vector2(-16, -4), Vector2(-3, -15), Color("ba6235"), 12)
 			draw_circle(Vector2(-16, -4), 6, Color("ffce78"))
 			draw_circle(Vector2(-16, -4), 3, Color("ba6235"))
@@ -243,5 +266,26 @@ func _draw_inventory() -> void:
 				Vector2(-1, -9), Vector2(-6, -2), Vector2(-18, -1)
 			]), Color("c8d9e9"))
 			draw_line(Vector2(-18, -3), Vector2(-6, -5), Color("768ba7"), 4)
-		draw_string(font, Vector2(-22, 4), str(int(inventory[kind])), HORIZONTAL_ALIGNMENT_RIGHT, 44, 18, Color.WHITE)
+		if kind not in TOOLS:
+			draw_string(font, Vector2(-22, 4), str(int(inventory[kind])), HORIZONTAL_ALIGNMENT_RIGHT, 44, 18, Color.WHITE)
 		draw_string(font, Vector2(-28, 21), kind.capitalize(), HORIZONTAL_ALIGNMENT_CENTER, 56, 13, cream)
+
+
+func _draw_tool(kind: String) -> void:
+	var steel := Color("c8d9e9")
+	draw_line(Vector2(-11, 6), Vector2(9, -16), Color("dc954c"), 5, true)
+	match kind:
+		"axe":
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(1, -20), Vector2(9, -17), Vector2(19, -9),
+				Vector2(10, 0), Vector2(5, -10), Vector2(-3, -15)
+			]), steel)
+		"pickaxe":
+			draw_polyline(PackedVector2Array([
+				Vector2(-8, -21), Vector2(5, -17), Vector2(15, -8), Vector2(18, 3)
+			]), steel, 5, true)
+		"shovel":
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(-1, -17), Vector2(7, -24), Vector2(17, -24),
+				Vector2(17, -14), Vector2(10, -7)
+			]), steel)

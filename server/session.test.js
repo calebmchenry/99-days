@@ -47,7 +47,6 @@ test('one HTTPS port serves the Web export and runs a leader-controlled lobby', 
       expected.living = players.length;
       expected.inventory = { wood: 0, stone: 0 };
       expected.pickupRadius = 1.5;
-      expected.reach = { wood: 1.5, stone: 1.5 };
       expected.workbench = { x: -2, z: 3.5, radius: 3, tier: 1, built: [], recipes: actual.workbench.recipes };
       expected.trees = actual.trees;
       assert.equal(actual.trees.length, 18);
@@ -312,7 +311,7 @@ test('workbench spends private materials once and shares builds across camp', { 
     buyer.send(craft(id));
     state = next;
   }
-  assert.deepEqual(state.reach, { wood: 3, stone: 3 });
+  assert.equal(state.pickupRadius, 1.5);
   const late = join();
   const [, joined] = await Promise.all([pair(), snapshot(late)]);
   assert.deepEqual(joined.workbench, state.workbench);
@@ -328,7 +327,7 @@ test('workbench spends private materials once and shares builds across camp', { 
   buyer.send('{}');
   const morning = await snapshot(buyer);
   assert.equal(morning.health, 95);
-  assert.equal(morning.items.filter(item => item.kind === 'stone').length, 2);
+  assert.equal(morning.items.filter(item => item.kind === 'stone').length, 1);
 });
 
 test('a phone resumes at safety with its own supplies until the grace period expires', { timeout: 5000 }, async t => {

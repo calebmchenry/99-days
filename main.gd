@@ -259,7 +259,7 @@ func _show_session(data: Dictionary) -> void:
 			clearing.sync_workbench(data)
 		if data.has("items"):
 			clearing.sync_items(data.items, data.pickupRadius)
-			clearing.controls.set_inventory(data.inventory)
+			clearing.controls.set_inventory(data.inventory, data.get("workbench", {}).get("built", []))
 		clearing.set_fire_tier(int(data.get("fireTier", 1)))
 		var count := int(data.get("living", data.players.size()))
 		detail = "1 survivor online" if count == 1 else "%d survivors online" % count

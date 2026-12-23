@@ -5,11 +5,11 @@ signal shopping(active: bool)
 
 const DETAILS := {
 	"map": "Show supplies on a minimap",
-	"axe": "Collect wood within 3 m",
+	"axe": "Select in inventory to swing",
 	"upgrade": "Unlock bed, pickaxe and shovel",
 	"bed": "Heal 25 HP in camp at dawn",
-	"pickaxe": "Collect stone within 3 m",
-	"shovel": "Replenish 1 stone at dawn",
+	"pickaxe": "Select in inventory to swing",
+	"shovel": "Select in inventory to swing",
 }
 
 var prompt: Button
