@@ -578,6 +578,14 @@ test('only bodies carried and dropped inside camp revive at sunrise', { timeout:
   await send(helper, 'carry', 12);
   assert.equal(helper.state.inventory.body, 1);
   assert.equal(bodies().length, 0);
+  await send(fallen, 'position', 5);
+  assert.deepEqual(fallen.state.carrier, { id: helper.state.id, x: 0, y: 0, z: 12, yaw: 0 });
+  assert.equal(helper.state.carrier, undefined);
+  const movement = once(fallen, 'message');
+  helper.send(JSON.stringify({ type: 'position', x: 1, y: 0.8, z: 11, yaw: 1.2 }));
+  assert.deepEqual(JSON.parse((await movement)[0]), {
+    type: 'carrier', id: helper.state.id, x: 1, y: 0.8, z: 11, yaw: 1.2,
+  });
   await send(helper, 'position', 5);
   now = 270000;
   await send(fallen, 'position', 5);
@@ -594,6 +602,7 @@ test('only bodies carried and dropped inside camp revive at sunrise', { timeout:
   assert.equal(bodies()[0].ready, true);
   await send(fallen, 'position', 5);
   assert.equal(fallen.state.rescue, 'safe');
+  assert.equal(fallen.state.carrier, undefined);
   assert.equal(fallen.state.health, 0);
   now = 810000;
   await send(fallen, 'position', 5);
@@ -615,6 +624,9 @@ test('only bodies carried and dropped inside camp revive at sunrise', { timeout:
   assert.equal(third.state.inventory.body, 1);
   await send(third, 'carry', 18);
   assert.equal(third.state.inventory.body, 2);
+  await Promise.all([send(fallen, 'position', 5), send(helper, 'position', 5)]);
+  assert.equal(fallen.state.carrier.id, third.state.id);
+  assert.equal(helper.state.carrier.id, third.state.id);
   await send(third, 'position', 5);
   await send(third, 'drop', 6);
   await send(third, 'drop', 6);

@@ -26,6 +26,9 @@ var boulders := {}
 var exposed := false
 var player := Node3D.new()
 var camera := Camera3D.new()
+var carrier_id := 0
+var carrier_position := Vector3.ZERO
+var carrier_yaw := 0.0
 var sun := DirectionalLight3D.new()
 var sky := Environment.new()
 var yaw := 0.0
@@ -125,7 +128,37 @@ func _jump() -> void:
 		vertical_speed = 6.5
 
 
+func follow_carrier(pose: Dictionary) -> void:
+	carrier_position = Vector3(pose.x, pose.y, pose.z)
+	carrier_yaw = pose.yaw
+	if carrier_id != int(pose.id):
+		carrier_id = int(pose.id)
+		controls.hide()
+		controls.set_process_input(false)
+		shop.hide()
+		player.position = carrier_position
+		yaw = carrier_yaw
+		_follow()
+
+
 func _physics_process(delta: float) -> void:
+	if carrier_id:
+		var weight := 1.0 - exp(-18.0 * delta)
+		player.position = player.position.lerp(carrier_position, weight)
+		yaw = lerp_angle(yaw, carrier_yaw, weight)
+		_follow()
+	else:
+		_move_player(delta)
+	var ground := Vector2(player.position.x, player.position.z)
+	if ground.distance_squared_to(drop_center) > 25:
+		_refresh_drops(ground)
+	var nearby := _update_drops(ground, delta)
+	if not carrier_id:
+		_update_action(nearby, ground)
+	_move_animals(delta)
+
+
+func _move_player(delta: float) -> void:
 	var move := controls.movement
 	if move == Vector2.ZERO:
 		move = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
@@ -161,9 +194,9 @@ func _physics_process(delta: float) -> void:
 	_follow()
 	fishing.track(player.position, yaw, pitch, ponds, controls.selected == "fishing_pole", delta)
 	shop.track(ground, yaw, reveal_radius)
-	if ground.distance_squared_to(drop_center) > 25:
-		_refresh_drops(ground)
-	var nearby := _update_drops(ground, delta)
+
+
+func _update_action(nearby: String, ground: Vector2) -> void:
 	if nearby == "body":
 		controls.set_nearby_action("Carry", _carry)
 	elif nearby == "rock":
@@ -172,6 +205,9 @@ func _physics_process(delta: float) -> void:
 		controls.set_nearby_action("Build", shop.open)
 	else:
 		controls.set_nearby_action()
+
+
+func _move_animals(delta: float) -> void:
 	for id in animals:
 		var body: Node3D = animals[id]
 		var goal: Vector3 = destinations[id]
@@ -306,7 +342,7 @@ func _update_drops(ground: Vector2, delta: float) -> String:
 		drop.position.y = 0.56 + sin(time * 3 + id) * 0.1
 		drop.rotation.y = time * 1.6 + id
 		var pos := Vector2(drop.position.x, drop.position.z)
-		if pickup_delay <= 0 and ground.distance_to(pos) <= pickup_radius:
+		if not carrier_id and pickup_delay <= 0 and ground.distance_to(pos) <= pickup_radius:
 			# One request covers the entire radius. Wait for the shared snapshot.
 			pickup_delay = 0.25
 			pickup_requested.emit(ground)

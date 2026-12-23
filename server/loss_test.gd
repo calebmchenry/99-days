@@ -51,9 +51,35 @@ func _initialize() -> void:
 	await process_frame
 	check(game.heading == "You died" and game.clearing == null, "Stop playing on death")
 	check(not game.action.visible and not game.quit_button.visible, "Wait for teammate")
+	session.rescue = "carried"
+	session.carrier = {"id": 2, "x": 4, "y": 0, "z": 13, "yaw": 0}
+	game._show_session(session)
+	world = game.clearing
+	world.set_physics_process(false)
+	check(world.player.position == Vector3(4, 0, 13), "Start at the rescuer")
+	check(not world.controls.visible and not world.controls.is_processing_input(), "Disable play while carried")
+	var requests := []
+	world.pickup_requested.connect(func(pos): requests.append(pos))
+	world.sync_items([{"id": 1, "kind": "wood", "x": 4, "z": 13}], 1.5)
+	world.controls.movement = Vector2.RIGHT
+	world._physics_process(0.1)
+	check(world.player.position == Vector3(4, 0, 13) and requests.is_empty(), "No movement or pickups while watching")
+	var initial_camera: Vector3 = world.camera.position
+	world.follow_carrier({"id": 2, "x": 4, "y": 1, "z": 12, "yaw": 1.0})
+	world._physics_process(0.05)
+	check(world.player.position.z > 12 and world.player.position.z < 13, "Smooth carrier movement")
+	check(world.camera.position != initial_camera and world.yaw > 0 and world.player.position.y > 0, "Follow turns and jumps")
+	check((world.camera.position - world.camera.basis.z * world.distance).is_equal_approx(world.player.position + Vector3.UP * 1.1), "Keep camera centered")
+	session.erase("carrier")
+	game._show_session(session)
+	check(game.clearing == null, "Stop following an offline carrier")
+	session.carrier = {"id": 2, "x": 0, "y": 0, "z": 5, "yaw": 0}
+	game._show_session(session)
+	check(game.clearing.carrier_id == 2, "Resume following on reconnect")
+	session.erase("carrier")
 	session.rescue = "safe"
 	game._show_session(session)
-	check("sunrise" in game.detail, "Explain when a rescued player returns")
+	check(game.clearing == null and "sunrise" in game.detail, "Explain when a rescued player returns")
 	session.health = 100
 	session.living = 2
 	game._show_session(session)

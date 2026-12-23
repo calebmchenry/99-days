@@ -120,6 +120,8 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     peer.line = null;
     peer.x = 0;
     peer.z = 5;
+    peer.y = 0;
+    peer.yaw = 0;
     peer.lastWildlife = null;
     peer.exposed = false;
   }
@@ -286,6 +288,17 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     }
   }
 
+  function carrierPose({ id, x, y, z, yaw }) {
+    return { id, x, y, z, yaw };
+  }
+
+  function relayToPassengers(carrier, packet) {
+    for (const peer of participants) {
+      if (peer.bodyId == null || owners.get(peer.bodyId) !== carrier) continue;
+      if (peer.socket?.readyState === WebSocket.OPEN) peer.socket.send(packet);
+    }
+  }
+
   function publish(lossDays) {
     const online = [...participants].filter(peer => peer.socket);
     const players = online.map(peer => peer.id);
@@ -303,6 +316,8 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     const items = phase === 'game' ? drops.filter(item => !owners.has(item.id)) : undefined;
     for (const peer of participants) {
       if (peer.socket?.readyState === WebSocket.OPEN) {
+        const carrier = owners.get(peer.bodyId);
+        const watching = carrier?.socket?.readyState === WebSocket.OPEN;
         const inventory = items ? { wood: 0, stone: 0 } : undefined;
         let nextFish;
         for (const [id, owner] of owners) {
@@ -319,13 +334,15 @@ export function createSession(tls, now = () => performance.now(), populate = spa
           ...(items && {
             trees, ponds, mounds, boulders, fireTier, mapTier, health: peer.health, living,
             ...(peer.bodyId != null && {
-              rescue: drops[peer.bodyId].ready ? 'safe' : owners.has(peer.bodyId) ? 'carried' : 'waiting',
+              rescue: drops[peer.bodyId].ready ? 'safe' : carrier ? 'carried' : 'waiting',
+              ...(watching && { carrier: carrierPose(carrier) }),
             }),
             workbench: { ...bench, recipes, tier: tier(), built: [...built] },
           }),
           ...(phase === 'lost' && { daysSurvived }),
           items, inventory, nextFish, pickupRadius: items ? pickupRadius : undefined,
         }));
+        if (items && watching && carrier.lastWildlife) peer.socket.send(carrier.lastWildlife);
       }
     }
   }
@@ -375,6 +392,11 @@ export function createSession(tls, now = () => performance.now(), populate = spa
         if (Math.hypot(x, z) > mapTier * 30) return;
         peer.x = x;
         peer.z = z;
+        if (request.type === 'position') {
+          if (Number.isFinite(request.y)) peer.y = Math.min(2, Math.max(0, request.y));
+          if (Number.isFinite(request.yaw)) peer.yaw = request.yaw % (2 * Math.PI);
+          relayToPassengers(peer, JSON.stringify({ type: 'carrier', ...carrierPose(peer) }));
+        }
         peer.exposed = Math.hypot(x, z) > safeRadius;
         if (!peer.exposed) hunt.escape(peer.id);
         checkLine(peer, now());
@@ -471,7 +493,10 @@ export function createSession(tls, now = () => performance.now(), populate = spa
       const nearby = nearbyAnimals(wildlife, player);
       if (!nearby.length && !player.lastWildlife) continue;
       const packet = JSON.stringify({ type: 'wildlife', animals: nearby });
-      if (packet !== player.lastWildlife) player.socket.send(packet);
+      if (packet !== player.lastWildlife) {
+        player.socket.send(packet);
+        relayToPassengers(player, packet);
+      }
       player.lastWildlife = nearby.length ? packet : null;
     }
   }

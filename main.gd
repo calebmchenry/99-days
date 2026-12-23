@@ -152,6 +152,8 @@ func _process(_delta: float) -> void:
 						notice = data.note
 						notice_until = now + 2200
 						queue_redraw()
+				elif data.get("type") == "carrier" and clearing and clearing.carrier_id == data.id:
+					clearing.follow_carrier(data)
 				elif data.get("type") == "wildlife" and clearing:
 					clearing.sync_animals(data.animals)
 					queue_redraw()
@@ -163,9 +165,9 @@ func _process(_delta: float) -> void:
 		socket.close()
 		_disconnected()
 		return
-	if phase == "game" and health > 0:
+	if phase == "game" and clearing:
 		var ticks := Time.get_ticks_msec()
-		if clearing and ticks >= next_position:
+		if health > 0 and ticks >= next_position:
 			next_position = ticks + 100
 			var pos := clearing.player.position
 			_send_position("position", Vector2(pos.x, pos.z))
@@ -200,7 +202,11 @@ func _report_safety(ground: Vector2) -> void:
 
 func _send_position(kind: String, ground: Vector2) -> void:
 	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
-		socket.send_text(JSON.stringify({"type": kind, "x": ground.x, "z": ground.y}))
+		var packet := {"type": kind, "x": ground.x, "z": ground.y}
+		if kind == "position":
+			packet.y = clearing.player.position.y
+			packet.yaw = clearing.yaw
+		socket.send_text(JSON.stringify(packet))
 
 
 func _swing(tool: String) -> void:
@@ -253,7 +259,9 @@ func _show_session(data: Dictionary) -> void:
 	quit_button.visible = phase == "lost"
 	action.visible = quit_button.visible or (roster.visible and data.id == data.leader)
 	health = 0 if phase == "lost" else int(data.get("health", 100))
-	if clearing and (phase != "game" or health == 0):
+	var watching := health == 0 and data.has("carrier")
+	var show_world := phase == "game" and (health > 0 or watching)
+	if clearing and (not show_world or watching != (clearing.carrier_id != 0)):
 		clearing.queue_free()
 		clearing = null
 	if phase == "lost":
@@ -261,11 +269,11 @@ func _show_session(data: Dictionary) -> void:
 		var days := int(data.daysSurvived)
 		detail = "You survived 1 day" if days == 1 else "You survived %d days" % days
 		action.text = "Restart"
-	elif phase == "game" and health == 0:
+	elif phase == "game" and health == 0 and not watching:
 		heading = "You died"
 		match data.get("rescue", "waiting"):
 			"safe": detail = "Safe at camp · Reviving at sunrise"
-			"carried": detail = "A teammate is carrying you"
+			"carried": detail = "Waiting for your carrier to reconnect"
 			_: detail = "Waiting for a teammate to carry you"
 	elif phase == "lobby":
 		heading = "Lobby"
@@ -294,13 +302,16 @@ func _show_session(data: Dictionary) -> void:
 			clearing.controls.swing.connect(_swing)
 			clearing.controls.drop_requested.connect(_drop_item)
 			clearing.shop.craft.connect(_craft)
+		if watching:
+			clearing.follow_carrier(data.carrier)
 		clearing.sync_deposits(data.get("mounds", []), data.get("boulders", []))
 		if data.has("workbench"):
 			clearing.sync_workbench(data)
 		if data.has("items"):
 			clearing.sync_items(data.items, data.pickupRadius, data.get("elapsedMs", 0))
-			clearing.controls.next_fish = data.get("nextFish", "")
-			clearing.controls.set_inventory(data.inventory, data.get("workbench", {}).get("built", []))
+			if not watching:
+				clearing.controls.next_fish = data.get("nextFish", "")
+				clearing.controls.set_inventory(data.inventory, data.get("workbench", {}).get("built", []))
 		clearing.set_fire_tier(int(data.get("fireTier", 1)), int(data.get("mapTier", 0)))
 		var count := int(data.get("living", data.players.size()))
 		detail = "1 survivor online" if count == 1 else "%d survivors online" % count
@@ -316,6 +327,11 @@ func _connection_status() -> String:
 
 
 func _draw() -> void:
+	if phase == "game" and clearing and clearing.carrier_id:
+		draw_set_transform(Vector2(size.x / 2, 0))
+		_center_text("Player %d is carrying you" % clearing.carrier_id, 32, 20, Color("fff1d6"))
+		_center_text(countdown, 56, 16, Color.WHITE)
+		return
 	if phase == "game" and health > 0:
 		draw_set_transform(Vector2(96, 14))
 		draw_rect(Rect2(-82, 0, 164, 22), Color("10232b"))
