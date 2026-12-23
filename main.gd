@@ -204,9 +204,9 @@ func _send_position(kind: String, ground: Vector2) -> void:
 
 
 func _swing(tool: String) -> void:
-	if tool == "shovel":
+	if tool in ["shovel", "pickaxe"]:
 		var pos: Vector3 = clearing.player.position
-		_send_position("dig", Vector2(pos.x, pos.z))
+		_send_position("dig" if tool == "shovel" else "mine", Vector2(pos.x, pos.z))
 
 
 func _drop_item(kind: String) -> void:
@@ -285,11 +285,12 @@ func _show_session(data: Dictionary) -> void:
 			add_child(clearing)
 			clearing.fishing.request.connect(_fish)
 			clearing.pickup_requested.connect(func(pos): _send_position("pickup", pos))
+			clearing.collect_requested.connect(func(pos): _send_position("collect", pos))
 			clearing.safety_changed.connect(_report_safety)
 			clearing.controls.swing.connect(_swing)
 			clearing.controls.drop_requested.connect(_drop_item)
 			clearing.shop.craft.connect(_craft)
-		clearing.sync_mounds(data.get("mounds", []))
+		clearing.sync_deposits(data.get("mounds", []), data.get("boulders", []))
 		if data.has("workbench"):
 			clearing.sync_workbench(data)
 		if data.has("items"):

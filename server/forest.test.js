@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { generateTrees, generateMounds, dropWood } from './forest.js';
+import { generateTrees, generateMounds, generateBoulders, dropWood } from './forest.js';
 
 test('starting forests always fit 18 trees with spacing and room for logs', () => {
   let seed = 99;
@@ -46,4 +46,23 @@ test('clay spawns in the first two rings with room for logs and water', () => {
     assert.ok(Math.hypot(mound.x - 15, mound.z) >= 7);
     assert.ok(trees.every(t => Math.hypot(mound.x - t.x, mound.z - t.z) >= 3));
   }
+});
+
+test('boulders start in tier two and leave space around other resources', () => {
+  let seed = 82;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const trees = generateTrees(5, random);
+  const ponds = [{ x: 38, z: 0, radius: 5 }];
+  const mounds = generateMounds(5, trees, ponds, random);
+  const rocks = generateBoulders(5, trees, ponds, mounds, random);
+  const counts = [0, 0, 0, 0, 0];
+  for (const [i, rock] of rocks.entries()) {
+    const distance = other => Math.hypot(rock.x - other.x, rock.z - other.z);
+    counts[Math.floor(Math.hypot(rock.x, rock.z) / 30)]++;
+    assert.equal(rock.stone, 6);
+    assert.ok(distance(ponds[0]) >= 7);
+    assert.ok([...trees, ...mounds].every(other => distance(other) >= 3));
+    assert.ok(rocks.slice(0, i).every(other => distance(other) >= 6));
+  }
+  assert.deepEqual(counts, [0, 8, 12, 16, 20]);
 });

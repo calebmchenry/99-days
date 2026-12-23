@@ -3,6 +3,7 @@ extends Node3D
 signal safety_changed(ground: Vector2)
 
 signal pickup_requested(ground: Vector2)
+signal collect_requested(ground: Vector2)
 
 const METERS_PER_TIER := 30.0
 const MAX_TIER := 5
@@ -20,6 +21,7 @@ var bench: Node3D
 var bed: Node3D
 var oven: Node3D
 var mounds := {}
+var boulders := {}
 var exposed := false
 var player := Node3D.new()
 var camera := Camera3D.new()
@@ -128,6 +130,12 @@ func _physics_process(delta: float) -> void:
 		var offset := ground - trunk
 		if offset.length() < PLAYER_RADIUS + 0.32:
 			ground = trunk + offset.normalized() * (PLAYER_RADIUS + 0.32)
+	for rock: Node3D in boulders.values():
+		var center := Vector2(rock.position.x, rock.position.z)
+		var offset := ground - center
+		var clearance := rock.scale.x + PLAYER_RADIUS
+		if offset.length() < clearance:
+			ground = center + offset.normalized() * clearance
 	for pond in ponds:
 		var center := Vector2(pond.x, pond.z)
 		var offset := ground - center
@@ -145,13 +153,14 @@ func _physics_process(delta: float) -> void:
 	_follow()
 	fishing.track(player.position, yaw, pitch, ponds, controls.selected == "fishing_pole", delta)
 	shop.track(ground, yaw, reveal_radius)
-	if shop.in_range(ground):
+	if ground.distance_squared_to(drop_center) > 25:
+		_refresh_drops(ground)
+	if _update_drops(ground, delta):
+		controls.set_nearby_action("Collect", _collect)
+	elif shop.in_range(ground):
 		controls.set_nearby_action("Build", shop.open)
 	else:
 		controls.set_nearby_action()
-	if ground.distance_squared_to(drop_center) > 25:
-		_refresh_drops(ground)
-	_update_drops(ground, delta)
 	for id in animals:
 		var body: Node3D = animals[id]
 		var goal: Vector3 = destinations[id]
@@ -185,10 +194,13 @@ func _refresh_drops(ground: Vector2) -> void:
 		var id := int(item.id)
 		if not drops.has(id):
 			var drop := _make_drop(item.kind, int(item.get("quality", 1)))
+			if item.get("smallRock", false):
+				drop.set_meta("small_rock", true)
+				drop.scale = Vector3(1.5, 1.2, 1.4)
 			if item.has("origin") and item.landed_at > Time.get_ticks_msec():
 				drop.set_meta("catch", item)
 			add_child(drop)
-			drop.position = Vector3(item.x, 0.55, item.z)
+			drop.position = Vector3(item.x, 0.23 if drop.has_meta("small_rock") else 0.55, item.z)
 			drops[id] = drop
 		remaining[id] = drops[id]
 	for id in drops:
@@ -230,11 +242,20 @@ func _make_drop(kind: String, quality := 1) -> Node3D:
 	return drop
 
 
-func _update_drops(ground: Vector2, delta: float) -> void:
+func _collect() -> void:
+	collect_requested.emit(Vector2(player.position.x, player.position.z))
+
+
+func _update_drops(ground: Vector2, delta: float) -> bool:
+	var near_rock := false
 	pickup_delay -= delta
 	var time := Time.get_ticks_msec() * 0.001
 	for id in drops:
 		var drop: Node3D = drops[id]
+		if drop.has_meta("small_rock"):
+			if ground.distance_to(Vector2(drop.position.x, drop.position.z)) <= pickup_radius:
+				near_rock = true
+			continue
 		if drop.has_meta("catch"):
 			var item: Dictionary = drop.get_meta("catch")
 			var t := clampf(1 - (item.landed_at - Time.get_ticks_msec()) / 700.0, 0, 1)
@@ -252,6 +273,7 @@ func _update_drops(ground: Vector2, delta: float) -> void:
 			# One request covers the entire radius. Wait for the shared snapshot.
 			pickup_delay = 0.25
 			pickup_requested.emit(ground)
+	return near_rock
 
 
 func _cylinder(top: float, bottom: float, height: float, sides := 8) -> CylinderMesh:
@@ -437,25 +459,37 @@ func _box(parent: Node3D, dimensions: Vector3, pos: Vector3, color: String) -> v
 	_mesh(parent, box, pos, Color(color))
 
 
-func sync_mounds(snapshot: Array) -> void:
+func sync_deposits(clay: Array, stone: Array) -> void:
+	mounds = _sync_deposits(mounds, clay, "clay")
+	boulders = _sync_deposits(boulders, stone, "stone")
+
+
+func _sync_deposits(nodes: Dictionary, snapshot: Array, kind: String) -> Dictionary:
 	var remaining := {}
-	for mound in snapshot:
-		var id := int(mound.id)
-		if not mounds.has(id):
+	for deposit in snapshot:
+		var id := int(deposit.id)
+		if not nodes.has(id):
 			var node := Node3D.new()
 			add_child(node)
-			node.position = Vector3(mound.x, 0, mound.z)
-			_mesh(node, _cylinder(0.79, 1.1, 0.36, 9), Vector3.UP * 0.18, Color("963e2b"))
-			_mesh(node, _cylinder(0.46, 0.8, 0.36, 8), Vector3.UP * 0.54, Color("ce6040"))
-			_mesh(node, _cylinder(0.23, 0.48, 0.18, 7), Vector3(0.05, 0.81, 0), Color("f59161"))
-			mounds[id] = node
-		var scale_factor := 1.0 if mound.clay > 4 else (0.75 if mound.clay > 2 else 0.5)
-		mounds[id].scale = Vector3.ONE * scale_factor
-		remaining[id] = mounds[id]
-	for id in mounds:
+			node.position = Vector3(deposit.x, 0, deposit.z)
+			if kind == "stone":
+				_mesh(node, _cylinder(1.0, 1.12, 0.6, 7), Vector3.UP * 0.3, Color("526480"))
+				_mesh(node, _cylinder(0.64, 1.0, 0.8, 7), Vector3.UP, Color("859bb7"))
+				_mesh(node, _cylinder(0.28, 0.64, 0.27, 7), Vector3.UP * 1.535, Color("c8d9e9"))
+				node.rotation.y = id * 2.4
+			else:
+				_mesh(node, _cylinder(0.79, 1.1, 0.36, 9), Vector3.UP * 0.18, Color("963e2b"))
+				_mesh(node, _cylinder(0.46, 0.8, 0.36, 8), Vector3.UP * 0.54, Color("ce6040"))
+				_mesh(node, _cylinder(0.23, 0.48, 0.18, 7), Vector3(0.05, 0.81, 0), Color("f59161"))
+			nodes[id] = node
+		var count := int(deposit[kind])
+		var scale_factor := 1.0 if count > 4 else (0.75 if count > 2 else 0.5)
+		nodes[id].scale = Vector3.ONE * scale_factor
+		remaining[id] = nodes[id]
+	for id in nodes:
 		if not remaining.has(id):
-			mounds[id].queue_free()
-	mounds = remaining
+			nodes[id].queue_free()
+	return remaining
 
 
 func sync_workbench(data: Dictionary) -> void:

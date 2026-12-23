@@ -1,6 +1,6 @@
 import { generatePonds, cast, rollFish } from './fishing.js';
 import { mapTier, spawnAnimals, stepAnimals, nearbyAnimals, NightHunt } from './wildlife.js';
-import { generateTrees, generateMounds, dropWood } from './forest.js';
+import { generateTrees, generateMounds, generateBoulders, dropWood } from './forest.js';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:https';
 import { createReadStream } from 'node:fs';
@@ -32,9 +32,10 @@ const recipes = [
   { id: 'shovel', tier: 2, wood: 1, stone: 1 },
   { id: 'brick_oven', tier: 2, wood: 0, stone: 1, clay: 4 },
 ];
+// Keep Collect outside the workbench prompt and away from spawn.
 const stones = [
-  [2.4, 4], [-4, 0], [3, -3], [5, -5], [-5, 5],
-].map(([x, z], id) => ({ id, kind: 'stone', x, z }));
+  [2.7, 4], [-5, 0], [3, -3], [5.5, -5], [-6.7, 3],
+].map(([x, z], id) => ({ id, kind: 'stone', smallRock: true, x, z }));
 
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -99,6 +100,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
   let lastTick = 0;
   let trees = [];
   let mounds = [];
+  let boulders = [];
   let animals = [];
   let hunt = new NightHunt();
   let ponds = [];
@@ -137,6 +139,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     hunt = new NightHunt();
     ponds = generatePonds(mapTier, [...trees, ...animals]);
     mounds = generateMounds(mapTier, trees, ponds);
+    boulders = generateBoulders(mapTier, trees, ponds, mounds);
     lastMove = startedAt;
     drops = [...stones];
     dropWood(trees, drops, owners);
@@ -147,18 +150,18 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     publish();
   }
 
-  function dig(x, z) {
-    if (!built.has('shovel')) return;
-    const mound = mounds.find(m => Math.hypot(m.x - x, m.z - z) <= 2.5);
-    if (!mound) return;
-    const angle = Math.atan2(z - mound.z, x - mound.x);
+  function harvest(deposits, kind, tool, x, z) {
+    if (!built.has(tool)) return;
+    const deposit = deposits.find(m => Math.hypot(m.x - x, m.z - z) <= 2.5);
+    if (!deposit) return;
+    const angle = Math.atan2(z - deposit.z, x - deposit.x);
     const id = drops.length;
     drops.push({
-      id, kind: 'clay', origin: { x: mound.x, z: mound.z, time: now() - startedAt },
-      x: mound.x + 1.3 * Math.cos(angle), z: mound.z + 1.3 * Math.sin(angle),
+      id, kind, origin: { x: deposit.x, z: deposit.z, time: now() - startedAt },
+      x: deposit.x + 1.3 * Math.cos(angle), z: deposit.z + 1.3 * Math.sin(angle),
     });
     pickupLocks.set(id, { until: now() + 750 });
-    if (--mound.clay === 0) mounds.splice(mounds.indexOf(mound), 1);
+    if (--deposit[kind] === 0) deposits.splice(deposits.indexOf(deposit), 1);
     publish();
   }
 
@@ -281,7 +284,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
           ...(peer.token && { token: peer.token }),
           ...(offline.length && { offline }),
           ...(items && {
-            trees, ponds, mounds, fireTier, mapTier, health: peer.health, living,
+            trees, ponds, mounds, boulders, fireTier, mapTier, health: peer.health, living,
             workbench: { ...bench, recipes, tier: tier(), built: [...built] },
           }),
           ...(phase === 'lost' && { daysSurvived }),
@@ -326,10 +329,11 @@ export function createSession(tls, now = () => performance.now(), populate = spa
       // Positions come from local movement. Ownership and stack counts stay on the server.
       let request;
       try { request = JSON.parse(message); } catch { return; }
-      if (!['pickup', 'dig', 'position', 'drop', 'craft', 'cast', 'hook', 'cancel'].includes(request?.type)) return;
+      if (!['pickup', 'collect', 'dig', 'mine', 'position', 'drop', 'craft', 'cast', 'hook', 'cancel'].includes(request?.type)) return;
       const { x, z } = request;
       if (!Number.isFinite(x) || !Number.isFinite(z)) return;
-      if (request.type === 'dig') return dig(x, z);
+      if (request.type === 'dig') return harvest(mounds, 'clay', 'shovel', x, z);
+      if (request.type === 'mine') return harvest(boulders, 'stone', 'pickaxe', x, z);
       if (request.type === 'craft') return craft(peer, request.id, x, z);
       if (['position', 'cast', 'hook', 'cancel'].includes(request.type)) {
         if (Math.hypot(x, z) > mapTier * 30) return;
@@ -353,7 +357,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
           if (owner !== peer || drops[id].kind !== request.kind) continue;
           owners.delete(id);
           // A collected log no longer counts against its tree's sunrise harvest.
-          const { tree, origin, ...item } = drops[id];
+          const { tree, origin, smallRock, ...item } = drops[id];
           drops[id] = { ...item, x, z };
           pickupLocks.set(id, { player: peer.id, until: now() + 2000 });
           publish();
@@ -363,11 +367,13 @@ export function createSession(tls, now = () => performance.now(), populate = spa
       }
       const before = owners.size;
       for (const item of drops) {
+        if (Boolean(item.smallRock) !== (request.type === 'collect')) continue;
         if (!owners.has(item.id) && Math.hypot(x - item.x, z - item.z) <= pickupRadius) {
           const lock = pickupLocks.get(item.id);
           if (lock && (!lock.player || lock.player === peer.id) && now() < lock.until) continue;
           pickupLocks.delete(item.id);
           owners.set(item.id, peer);
+          if (item.smallRock) break;
         }
       }
       if (owners.size !== before) publish();

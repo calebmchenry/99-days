@@ -9,7 +9,7 @@ const DETAILS := {
 	"axe": "Select in inventory to swing",
 	"upgrade": "Unlock bed, tools and brick oven",
 	"bed": "Heal 25 HP in camp at dawn",
-	"pickaxe": "Select in inventory to swing",
+	"pickaxe": "Swing near large rocks for stone",
 	"shovel": "Swing near red mounds for clay",
 	"brick_oven": "Build a brick oven beside camp",
 }

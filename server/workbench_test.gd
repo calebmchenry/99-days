@@ -101,4 +101,33 @@ func _initialize() -> void:
 		printerr("Walking away should hide the prompt")
 		quit(1)
 		return
+	session.items = [{"id": 0, "kind": "stone", "x": 0, "z": 10, "smallRock": true}]
+	session.boulders = [{"id": 0, "x": 35, "z": 0, "stone": 6}]
+	session.mapTier = 2
+	game._show_session(session)
+	var requests := []
+	world.pickup_requested.connect(func(_pos): requests.append("pickup"))
+	world.collect_requested.connect(func(_pos): requests.append("collect"))
+	world._physics_process(0.1)
+	if pad.nearby_label != "Collect" or not requests.is_empty():
+		printerr("Ground rocks should wait for Collect")
+		quit(1)
+		return
+	touch(pad.nearby_center)
+	if requests != ["collect"] or pad.selected != "wood":
+		printerr("Collect should preserve the equipped item")
+		quit(1)
+		return
+	session.items = []
+	session.boulders[0].stone = 2
+	game._show_session(session)
+	world._physics_process(0.1)
+	if pad.nearby_action.is_valid() or world.boulders[0].scale.x != 0.5:
+		quit(1)
+		return
+	session.boulders = []
+	game._show_session(session)
+	if not world.boulders.is_empty():
+		quit(1)
+		return
 	quit()

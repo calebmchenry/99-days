@@ -51,6 +51,7 @@ test('one HTTPS port serves the Web export and runs a leader-controlled lobby', 
       expected.workbench = { x: -2, z: 3.5, radius: 3, tier: 1, built: [], recipes: actual.workbench.recipes };
       expected.ponds = actual.ponds;
       expected.mounds = actual.mounds;
+      expected.boulders = actual.boulders;
       expected.trees = actual.trees;
       assert.equal(actual.trees.length, 450);
       expected.items = actual.items;
@@ -113,7 +114,8 @@ test('nearby drops stack privately and can only be claimed once', { timeout: 500
   const stone = initial.items.find(item => item.kind === 'stone');
   const pickup = ({ x, z }) => JSON.stringify({ type: 'pickup', x, z });
 
-  first.send(pickup({ x: 0, z: 5 }));
+  first.send(pickup(stone)); // Ground rocks require a deliberate collection.
+  first.send(JSON.stringify({ type: 'collect', x: 0, z: 5 }));
   first.send(pickup({ x: null, z: logs[0].z }));
   first.send(pickup(logs[0]));
   second.send(pickup(logs[0]));
@@ -129,7 +131,7 @@ test('nearby drops stack privately and can only be claimed once', { timeout: 500
   assert.deepEqual(joined.inventory, { wood: 0, stone: 0 });
 
   for (const item of [logs[1], stone]) {
-    winner.send(pickup(item));
+    winner.send(item.smallRock ? JSON.stringify({ type: 'collect', x: item.x, z: item.z }) : pickup(item));
     const [updated, observer] = await Promise.all([snapshot(winner), snapshot(other), snapshot(late)]);
     assert.deepEqual(updated.inventory, { wood: 2, stone: item === stone ? 1 : 0 });
     assert.deepEqual(observer.inventory, { wood: 0, stone: 0 });
@@ -230,7 +232,7 @@ test('night damage, team loss and a fresh shared restart', { timeout: 5000 }, as
   assert.equal(survivor.phase, 'game');
   assert.equal(survivor.living, 1);
   first.send('restart');
-  first.send(JSON.stringify({ type: 'pickup', x: 2.4, z: 4 }));
+  first.send(JSON.stringify({ type: 'collect', x: 2.4, z: 4 }));
   now = 270000;
   await position(second, 11);
   now = 470000;
@@ -287,12 +289,15 @@ test('workbench spends private materials once and shares builds across camp', { 
   let [state] = await pair();
   const craft = (id, x = -2) => JSON.stringify({ type: 'craft', id, x, z: 3.5 });
   buyer.send(craft('map'));
-  const pickup = item => JSON.stringify({ type: 'pickup', x: item.x, z: item.z });
+  const pickup = item => JSON.stringify({ type: item.smallRock ? 'collect' : 'pickup', x: item.x, z: item.z });
   while (state.inventory.wood < 13 || state.inventory.stone < 4) {
     const kind = state.inventory.wood < 13 ? 'wood' : 'stone';
     buyer.send(pickup(state.items.find(item => item.kind === kind)));
     [state] = await pair();
   }
+  const rock = state.boulders[0];
+  const mine = JSON.stringify({ type: 'mine', x: rock.x + 2, z: rock.z });
+  buyer.send(mine); // Still missing the pickaxe.
   const mound = state.mounds[0];
   const dig = JSON.stringify({ type: 'dig', x: mound.x + 2, z: mound.z });
   buyer.send(dig); // Still missing the shovel.
@@ -347,6 +352,25 @@ test('workbench spends private materials once and shares builds across camp', { 
   assert.equal(paid.inventory.stone, 0);
   assert.ok(shared.workbench.built.includes('brick_oven'));
   state = paid;
+  buyer.send(JSON.stringify({ type: 'mine', x: 0, z: 0 }));
+  for (let hit = 1; hit <= 6; hit++) {
+    friend.send(mine);
+    const [next, observer] = await pair();
+    assert.deepEqual(next.boulders, observer.boulders);
+    assert.equal(next.boulders.find(b => b.id === rock.id)?.stone, hit === 6 ? undefined : 6 - hit);
+    assert.equal(next.items.filter(i => i.kind === 'stone').length, hit);
+    state = next;
+  }
+  const chip = state.items.find(i => i.kind === 'stone');
+  assert.equal(chip.origin.x, rock.x);
+  buyer.send(mine); // Exhausted.
+  buyer.send(pickup(chip));
+  buyer.ping();
+  await once(buyer, 'pong');
+  now += 800;
+  buyer.send(pickup(chip));
+  [state] = await pair();
+  assert.equal(state.inventory.stone, 6);
   assert.equal(state.pickupRadius, 1.5);
   const late = join();
   const [, joined] = await Promise.all([pair(), snapshot(late)]);
@@ -399,7 +423,7 @@ test('a phone resumes at safety with its own supplies until the grace period exp
   const [, other] = await Promise.all([snapshot(phone), snapshot(friend)]);
   assert.notEqual(token, other.token);
   const stone = initial.items.find(item => item.kind === 'stone');
-  phone.send(JSON.stringify({ type: 'pickup', x: stone.x, z: stone.z }));
+  phone.send(JSON.stringify({ type: 'collect', x: stone.x, z: stone.z }));
   const [loaded] = await Promise.all([snapshot(phone), snapshot(friend)]);
   assert.equal(loaded.inventory.stone, 1);
   phone.send(JSON.stringify({ type: 'position', x: 15, z: 0 }));

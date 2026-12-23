@@ -55,9 +55,17 @@ export function dropWood(trees, drops, owners, random = Math.random) {
 }
 
 export function generateMounds(tiers, trees, ponds = [], random = Math.random) {
-  const mounds = [];
-  for (let tier = 1; tier <= Math.min(2, tiers); tier++) {
-    const inner = tier === 1 ? 9 : 32;
+  return scatterDeposits(1, Math.min(2, tiers), trees, ponds, 'clay', random);
+}
+
+export function generateBoulders(tiers, trees, ponds, mounds, random = Math.random) {
+  return scatterDeposits(2, tiers, [...trees, ...mounds], ponds, 'stone', random);
+}
+
+function scatterDeposits(first, last, obstacles, ponds, kind, random) {
+  const deposits = [];
+  for (let tier = first; tier <= last; tier++) {
+    const inner = tier === 1 ? 9 : (tier - 1) * 30 + 2;
     const outer = tier * 30 - 2;
     let remaining = 4 * tier;
     for (let attempt = 0; attempt < 500 && remaining; attempt++) {
@@ -66,12 +74,12 @@ export function generateMounds(tiers, trees, ponds = [], random = Math.random) {
       const x = Math.cos(angle) * radius;
       const z = Math.sin(angle) * radius;
       const distance = other => Math.hypot(x - other.x, z - other.z);
-      if (trees.some(tree => distance(tree) < 3)
+      if (obstacles.some(other => distance(other) < 3)
           || ponds.some(pond => distance(pond) < pond.radius + 2)
-          || mounds.some(mound => distance(mound) < 6)) continue;
-      mounds.push({ id: mounds.length, x, z, clay: 6 });
+          || deposits.some(other => distance(other) < 6)) continue;
+      deposits.push({ id: deposits.length, x, z, [kind]: 6 });
       remaining--;
     }
   }
-  return mounds;
+  return deposits;
 }

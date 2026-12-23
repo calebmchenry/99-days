@@ -32,7 +32,7 @@ This exports the single-threaded Web build to `build/web`, installs server depen
 3. Godot requires a secure browser context. The server generates a self-signed development certificate under `build/tls`. Expect a certificate warning on first visit. Only proceed for your own verified laptop address. Devices that block exceptions need a trusted certificate.
 4. Tap **Join** on one device. That player becomes the lobby leader. Tap **Join** on the other device and check that both screens list both players. Only the leader should see **Start**.
 5. Tap **Start** and check that both devices show **Day 1** with two players at camp. The shared clock starts at **3:00**.
-6. Walk toward a tree and pick up a floating log. Check that it disappears on both devices and only one Wood count increases. Try racing to the same stone.
+6. Walk toward a tree and pick up a floating log. Check that it disappears on both devices and only one Wood count increases. Try tapping **Collect** at the same small rock on both devices. Only one player should get the stone.
 7. Watch for dusk in the last 20 seconds of the day. At nightfall, both screens should show **Night 1** and count down from **1:30**. Dawn fills the last 20 seconds of the night. **Day 2** starts 4 minutes and 30 seconds after Start.
 
 If the leader leaves before starting, the next player becomes leader. Late arrivals enter an active game immediately. During a run, keep the game tab open if Wi-Fi drops. The game retries automatically, and teammates can see who is offline. For 60 seconds after the server detects a disconnect, you keep your player number, health, and supplies. Living players return beside the fire. The clock keeps running even if everyone briefly disconnects. Closing all tabs resets an active run once the last reservation expires. Reloading the page or reconnecting after the timeout joins as a new player.
@@ -44,7 +44,7 @@ Stop the server with Ctrl+C. Use `make web` to rebuild while serving, then reloa
 - Drag the lower-left joystick to move relative to the camera. Push farther to move faster.
 - Drag outside the buttons to orbit the pill. Pinch with two fingers outside the buttons to zoom. You can keep moving while adjusting the camera.
 - Tap the lower-right arrow to jump. Land before jumping again.
-- Tap a crafted tool to show **Swing** above Jump. Swing the shovel near a clay mound to dig. The axe and pickaxe give button feedback only. Everyone gets a copy of each tool, and tools stay in the inventory for the run.
+- Tap a crafted tool to show **Swing** above Jump. Swing the shovel near a clay mound to dig. Swing the pickaxe near a large rock to mine stone. The axe gives button feedback only. Everyone gets a copy of each tool, and tools stay in the inventory for the run.
 - Tap a wood, clay or stone stack to select it. Hold **Drop** above Jump for 3 seconds to leave one item in front of you. Release early or slide off to cancel. Teammates can collect it immediately. You can collect it again after 2 seconds, so move away to leave it behind.
 - On desktop, use the arrow keys, mouse drag, scroll wheel, and Space.
 
@@ -78,6 +78,8 @@ Wolves and bears chase the nearest living player within 10 meters and turn back 
 
 ## Gathering supplies
 
+In forest tier 1, walk within 1.5 meters of a small rock near camp and tap **Collect** for one stone. Large rocks in tiers 2–5 shrink after two and four pickaxe hits and disappear on the sixth. Each hit releases one floating stone for either player.
+
 Walk within 1.5 meters of floating wood, clay or stone to collect it automatically. The eight inventory slots start empty. Each new resource fills the next slot, and repeat pickups stack there. The server checks the reported ground position and awards each item once. If you stay disconnected for 60 seconds, your supplies return to their last pickup spots.
 
 ## Workbench
@@ -91,7 +93,7 @@ Walk within 3 meters of the table beside spawn and tap **Build** above and to th
 | 1 | Fishing pole | 2 | 0 | 0 | Lets everyone cast at ponds. |
 | 1 | Upgrade to tier 2 | 3 | 1 | 0 | Unlocks the bed, pickaxe, shovel and brick oven. |
 | 2 | Bed | 4 | 0 | 0 | Restores up to 25 HP at sunrise for each survivor inside the safe circle. |
-| 2 | Pickaxe | 2 | 1 | 0 | Adds a selectable tool to every inventory. |
+| 2 | Pickaxe | 2 | 1 | 0 | Swing within 2.5 meters of a large rock to mine one stone. |
 | 2 | Shovel | 1 | 1 | 0 | Swing within 2.5 meters of a red mound to knock out one clay. |
 | 2 | Brick oven | 0 | 1 | 4 | Places a shared oven at camp. |
 
