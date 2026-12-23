@@ -53,3 +53,25 @@ export function dropWood(trees, drops, owners, random = Math.random) {
     }
   });
 }
+
+export function generateMounds(tiers, trees, ponds = [], random = Math.random) {
+  const mounds = [];
+  for (let tier = 1; tier <= Math.min(2, tiers); tier++) {
+    const inner = tier === 1 ? 9 : 32;
+    const outer = tier * 30 - 2;
+    let remaining = 4 * tier;
+    for (let attempt = 0; attempt < 500 && remaining; attempt++) {
+      const angle = random() * 2 * Math.PI;
+      const radius = Math.sqrt(inner ** 2 + random() * (outer ** 2 - inner ** 2));
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      const distance = other => Math.hypot(x - other.x, z - other.z);
+      if (trees.some(tree => distance(tree) < 3)
+          || ponds.some(pond => distance(pond) < pond.radius + 2)
+          || mounds.some(mound => distance(mound) < 6)) continue;
+      mounds.push({ id: mounds.length, x, z, clay: 6 });
+      remaining--;
+    }
+  }
+  return mounds;
+}

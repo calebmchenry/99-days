@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { generateTrees, dropWood } from './forest.js';
+import { generateTrees, generateMounds, dropWood } from './forest.js';
 
 test('starting forests always fit 18 trees with spacing and room for logs', () => {
   let seed = 99;
@@ -31,4 +31,19 @@ test('even one leftover log blocks that tree until a later sunrise', () => {
   owners.set(2, 'player');
   dropWood(trees, drops, owners, () => 0.5);
   assert.deepEqual(drops.slice(7).map(item => item.tree), [0, 0]);
+});
+
+test('clay spawns in the first two rings with room for logs and water', () => {
+  let seed = 42;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const trees = generateTrees(2, random);
+  const ponds = [{ x: 15, z: 0, radius: 5 }];
+  const mounds = generateMounds(5, trees, ponds, random);
+  assert.equal(mounds.length, 12);
+  assert.equal(mounds.filter(m => Math.hypot(m.x, m.z) < 30).length, 4);
+  for (const mound of mounds) {
+    assert.ok(Math.hypot(mound.x, mound.z) < 60);
+    assert.ok(Math.hypot(mound.x - 15, mound.z) >= 7);
+    assert.ok(trees.every(t => Math.hypot(mound.x - t.x, mound.z - t.z) >= 3));
+  }
 });

@@ -21,6 +21,8 @@ func _initialize() -> void:
 	}
 	for id in ["map", "axe", "upgrade", "bed", "pickaxe", "shovel"]:
 		session.workbench.recipes.append({"id": id, "tier": 2 if id == "bed" else 1, "wood": 1, "stone": 0})
+	session.workbench.recipes.append({"id": "brick_oven", "tier": 2, "wood": 0, "stone": 1, "clay": 4})
+	session.mounds = [{"id": 0, "x": 12, "z": 0, "clay": 6}]
 	game._show_session(session)
 	var world = game.clearing
 	var shop = world.shop
@@ -49,6 +51,25 @@ func _initialize() -> void:
 		return
 	if not shop.mapped or not shop.buttons.map.disabled or shop.buttons.bed.disabled:
 		printerr("Shared builds should update the open shop")
+		quit(1)
+		return
+	if not shop.buttons.brick_oven.disabled or world.mounds[0].scale.x != 1.0:
+		quit(1)
+		return
+	session.inventory.clay = 4
+	for clay in [5, 4, 3, 2, 1]:
+		session.mounds[0].clay = clay
+		game._show_session(session)
+		if world.mounds[0].scale.x != [0, 0.5, 0.5, 0.75, 0.75, 1.0][clay]:
+			quit(1)
+			return
+	if shop.buttons.brick_oven.disabled or "0 wood" in shop.buttons.brick_oven.text:
+		quit(1)
+		return
+	session.mounds = []
+	session.workbench.built.append("brick_oven")
+	game._show_session(session)
+	if not world.mounds.is_empty() or not world.oven or not shop.buttons.brick_oven.disabled:
 		quit(1)
 		return
 	shop._toggle(false)

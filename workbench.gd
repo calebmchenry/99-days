@@ -7,10 +7,11 @@ const DETAILS := {
 	"map": "Show supplies on a minimap",
 	"fishing_pole": "Aim at water and hook on !",
 	"axe": "Select in inventory to swing",
-	"upgrade": "Unlock bed, pickaxe and shovel",
+	"upgrade": "Unlock bed, tools and brick oven",
 	"bed": "Heal 25 HP in camp at dawn",
 	"pickaxe": "Select in inventory to swing",
-	"shovel": "Select in inventory to swing",
+	"shovel": "Swing near red mounds for clay",
+	"brick_oven": "Build a brick oven beside camp",
 }
 
 var prompt: Button
@@ -105,7 +106,7 @@ func sync(bench: Dictionary, inventory: Dictionary, items: Array) -> void:
 	mapped = "map" in bench.built
 	markers = items
 	title.text = "Workbench  ·  Tier %d" % bench.tier
-	supplies.text = "You have %d wood and %d stone  ·  Builds for all" % [inventory.wood, inventory.stone]
+	supplies.text = "%d wood · %d stone · %d clay · Builds for all" % [inventory.wood, inventory.stone, inventory.get("clay", 0)]
 	supplies.add_theme_font_size_override("font_size", 14)
 	for recipe in bench.recipes:
 		var id: String = recipe.id
@@ -119,12 +120,17 @@ func sync(bench: Dictionary, inventory: Dictionary, items: Array) -> void:
 		var row: Button = buttons[id]
 		var owned: bool = id in bench.built
 		var locked: bool = bench.tier < recipe.tier
-		var affordable: bool = inventory.wood >= recipe.wood and inventory.stone >= recipe.stone
+		var affordable := true
+		var materials := PackedStringArray()
+		for kind in ["wood", "stone", "clay"]:
+			var amount := int(recipe.get(kind, 0))
+			if amount > 0:
+				materials.append("%d %s" % [amount, kind])
+				if inventory.get(kind, 0) < amount:
+					affordable = false
 		row.disabled = owned or locked or not affordable
 		var label := "Upgrade to tier 2" if id == "upgrade" else id.capitalize()
-		var cost := "%d wood" % recipe.wood
-		if recipe.stone:
-			cost += " + %d stone" % recipe.stone
+		var cost := " + ".join(materials)
 		if owned:
 			cost = "Built"
 		elif locked:
@@ -153,6 +159,8 @@ func _draw() -> void:
 		var marker_radius := clampf(scale_factor * 1.5, 0.8, 2.0)
 		for item in markers:
 			var tint := Color("ffce78") if item.kind == "wood" else Color("bbcdeb")
+			if item.kind == "clay":
+				tint = Color("ff9964")
 			draw_circle(Vector2(item.x, item.z) * scale_factor, marker_radius, tint)
 		for pond in ponds:
 			var water := Color(preload("res://fishing.gd").WATER[int(pond.tier) - 1])

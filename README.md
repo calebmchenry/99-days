@@ -44,8 +44,8 @@ Stop the server with Ctrl+C. Use `make web` to rebuild while serving, then reloa
 - Drag the lower-left joystick to move relative to the camera. Push farther to move faster.
 - Drag outside the buttons to orbit the pill. Pinch with two fingers outside the buttons to zoom. You can keep moving while adjusting the camera.
 - Tap the lower-right arrow to jump. Land before jumping again.
-- Tap a crafted tool to show **Swing** above Jump. Swing gives button feedback only. Everyone gets a copy of each tool, and tools stay in the inventory for the run.
-- Tap a wood or stone stack to select it. Hold **Drop** above Jump for 3 seconds to leave one item in front of you. Release early or slide off to cancel. Teammates can collect it immediately. You can collect it again after 2 seconds, so move away to leave it behind.
+- Tap a crafted tool to show **Swing** above Jump. Swing the shovel near a clay mound to dig. The axe and pickaxe give button feedback only. Everyone gets a copy of each tool, and tools stay in the inventory for the run.
+- Tap a wood, clay or stone stack to select it. Hold **Drop** above Jump for 3 seconds to leave one item in front of you. Release early or slide off to cancel. Teammates can collect it immediately. You can collect it again after 2 seconds, so move away to leave it behind.
 - On desktop, use the arrow keys, mouse drag, scroll wheel, and Space.
 
 ## Surviving the night
@@ -76,21 +76,24 @@ Animals chase the nearest living player within 10 meters and turn back if drawn 
 
 ## Gathering supplies
 
-Walk within 1.5 meters of floating wood or stone to collect it automatically. The eight inventory slots start empty. Each new resource fills the next slot, and repeat pickups stack there. The server checks the reported ground position and awards each item once. If you stay disconnected for 60 seconds, your supplies return to their last pickup spots.
+Walk within 1.5 meters of floating wood, clay or stone to collect it automatically. The eight inventory slots start empty. Each new resource fills the next slot, and repeat pickups stack there. The server checks the reported ground position and awards each item once. If you stay disconnected for 60 seconds, your supplies return to their last pickup spots.
 
 ## Workbench
 
-Walk within 3 meters of the table beside spawn and tap **Workbench**. Scroll to see all seven recipes. Tap a highlighted recipe to spend your own materials. Each build applies to the whole camp until restart, including anyone who joins later. The clock keeps running while the shop is open.
+Walk within 3 meters of the table beside spawn and tap **Workbench**. Scroll to see all recipes. Tap a highlighted recipe to spend your own materials. Each build applies to the whole camp until restart, including anyone who joins later. The clock keeps running while the shop is open.
 
-| Tier | Build | Wood | Stone | Effect |
-| --- | --- | ---: | ---: | --- |
-| 1 | Map | 1 | 0 | Shows you in green, fire in orange, logs in gold and stones in blue. |
-| 1 | Axe | 2 | 1 | Adds a selectable tool to every inventory. |
-| 1 | Fishing pole | 2 | 0 | Lets everyone cast at ponds. |
-| 1 | Upgrade to tier 2 | 3 | 1 | Unlocks the bed, pickaxe and shovel. |
-| 2 | Bed | 4 | 0 | Restores up to 25 HP at sunrise for each survivor inside the safe circle. |
-| 2 | Pickaxe | 2 | 1 | Adds a selectable tool to every inventory. |
-| 2 | Shovel | 1 | 1 | Adds a selectable tool to every inventory. |
+| Tier | Build | Wood | Stone | Clay | Effect |
+| --- | --- | ---: | ---: | ---: | --- |
+| 1 | Map | 1 | 0 | 0 | Shows you in green, fire in orange, logs in gold, clay in coral and stones in blue. |
+| 1 | Axe | 2 | 1 | 0 | Adds a selectable tool to every inventory. |
+| 1 | Fishing pole | 2 | 0 | 0 | Lets everyone cast at ponds. |
+| 1 | Upgrade to tier 2 | 3 | 1 | 0 | Unlocks the bed, pickaxe, shovel and brick oven. |
+| 2 | Bed | 4 | 0 | 0 | Restores up to 25 HP at sunrise for each survivor inside the safe circle. |
+| 2 | Pickaxe | 2 | 1 | 0 | Adds a selectable tool to every inventory. |
+| 2 | Shovel | 1 | 1 | 0 | Swing within 2.5 meters of a red mound to knock out one clay. |
+| 2 | Brick oven | 0 | 1 | 4 | Places a shared oven at camp. |
+
+Clay mounds appear in forest tiers 1 and 2. Each holds six pieces. The mound shrinks after two and four hits and disappears on the sixth. Walk over the floating clay to collect it.
 
 ## Fishing
 

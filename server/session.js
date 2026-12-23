@@ -1,6 +1,6 @@
 import { generatePonds, cast, rollFish } from './fishing.js';
 import { mapTier, spawnAnimals, stepAnimals, nearbyAnimals } from './wildlife.js';
-import { generateTrees, dropWood } from './forest.js';
+import { generateTrees, generateMounds, dropWood } from './forest.js';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:https';
 import { createReadStream } from 'node:fs';
@@ -30,6 +30,7 @@ const recipes = [
   { id: 'bed', tier: 2, wood: 4, stone: 0 },
   { id: 'pickaxe', tier: 2, wood: 2, stone: 1 },
   { id: 'shovel', tier: 2, wood: 1, stone: 1 },
+  { id: 'brick_oven', tier: 2, wood: 0, stone: 1, clay: 4 },
 ];
 const stones = [
   [2.4, 4], [-4, 0], [3, -3], [5, -5], [-5, 5],
@@ -97,6 +98,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
   let daysSurvived = null;
   let lastTick = 0;
   let trees = [];
+  let mounds = [];
   let animals = [];
   let ponds = [];
   let lastMove = 0;
@@ -131,6 +133,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     trees = generateTrees(mapTier);
     animals = populate(trees);
     ponds = generatePonds(mapTier, [...trees, ...animals]);
+    mounds = generateMounds(mapTier, trees, ponds);
     lastMove = startedAt;
     drops = [...stones];
     dropWood(trees, drops, owners);
@@ -141,12 +144,27 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     publish();
   }
 
+  function dig(x, z) {
+    if (!built.has('shovel')) return;
+    const mound = mounds.find(m => Math.hypot(m.x - x, m.z - z) <= 2.5);
+    if (!mound) return;
+    const angle = Math.atan2(z - mound.z, x - mound.x);
+    const id = drops.length;
+    drops.push({
+      id, kind: 'clay', origin: { x: mound.x, z: mound.z, time: now() - startedAt },
+      x: mound.x + 1.3 * Math.cos(angle), z: mound.z + 1.3 * Math.sin(angle),
+    });
+    pickupLocks.set(id, { until: now() + 750 });
+    if (--mound.clay === 0) mounds.splice(mounds.indexOf(mound), 1);
+    publish();
+  }
+
   function craft(peer, id, x, z) {
     const recipe = recipes.find(entry => entry.id === id);
     if (!recipe || recipe.tier > tier() || built.has(id)) return;
     if (Math.hypot(x - bench.x, z - bench.z) > bench.radius) return;
     const payment = [];
-    const needed = { wood: recipe.wood, stone: recipe.stone };
+    const needed = { wood: recipe.wood, stone: recipe.stone, clay: recipe.clay ?? 0 };
     for (const [item, owner] of owners) {
       const kind = drops[item].kind;
       if (owner === peer && needed[kind] > 0) {
@@ -154,7 +172,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
         needed[kind]--;
       }
     }
-    if (needed.wood || needed.stone) return;
+    if (needed.wood || needed.stone || needed.clay) return;
     for (const item of payment) owners.set(item, null);
     built.add(id);
     publish();
@@ -260,7 +278,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
           ...(peer.token && { token: peer.token }),
           ...(offline.length && { offline }),
           ...(items && {
-            trees, ponds, fireTier, mapTier, health: peer.health, living,
+            trees, ponds, mounds, fireTier, mapTier, health: peer.health, living,
             workbench: { ...bench, recipes, tier: tier(), built: [...built] },
           }),
           ...(phase === 'lost' && { daysSurvived }),
@@ -305,9 +323,10 @@ export function createSession(tls, now = () => performance.now(), populate = spa
       // Positions come from local movement. Ownership and stack counts stay on the server.
       let request;
       try { request = JSON.parse(message); } catch { return; }
-      if (!['pickup', 'position', 'drop', 'craft', 'cast', 'hook', 'cancel'].includes(request?.type)) return;
+      if (!['pickup', 'dig', 'position', 'drop', 'craft', 'cast', 'hook', 'cancel'].includes(request?.type)) return;
       const { x, z } = request;
       if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+      if (request.type === 'dig') return dig(x, z);
       if (request.type === 'craft') return craft(peer, request.id, x, z);
       if (['position', 'cast', 'hook', 'cancel'].includes(request.type)) {
         if (Math.hypot(x, z) > mapTier * 30) return;

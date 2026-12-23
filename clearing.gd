@@ -18,6 +18,8 @@ var controls := preload("res://controls.gd").new()
 var shop := preload("res://workbench.gd").new()
 var bench: Node3D
 var bed: Node3D
+var oven: Node3D
+var mounds := {}
 var exposed := false
 var player := Node3D.new()
 var camera := Camera3D.new()
@@ -204,6 +206,9 @@ func _make_drop(kind: String, quality := 1) -> Node3D:
 		_mesh(drop, log_mesh, Vector3.ZERO, Color("96421d"))
 		_mesh(drop, end, Vector3.ZERO, Color("ffce78"))
 		drop.rotation.z = 1.15
+	elif kind == "clay":
+		_mesh(drop, _cylinder(0.3, 0.19, 0.2, 7), Vector3.DOWN * 0.1, Color("bd5031"))
+		_mesh(drop, _cylinder(0.18, 0.3, 0.22, 7), Vector3.UP * 0.11, Color("ff9964"))
 	else:
 		_mesh(drop, _cylinder(0.32, 0.22, 0.21, 6), Vector3.DOWN * 0.105, Color("768ba7"))
 		_mesh(drop, _cylinder(0.18, 0.32, 0.23, 6), Vector3.UP * 0.115, Color("c8d9e9"))
@@ -422,6 +427,27 @@ func _box(parent: Node3D, dimensions: Vector3, pos: Vector3, color: String) -> v
 	_mesh(parent, box, pos, Color(color))
 
 
+func sync_mounds(snapshot: Array) -> void:
+	var remaining := {}
+	for mound in snapshot:
+		var id := int(mound.id)
+		if not mounds.has(id):
+			var node := Node3D.new()
+			add_child(node)
+			node.position = Vector3(mound.x, 0, mound.z)
+			_mesh(node, _cylinder(0.79, 1.1, 0.36, 9), Vector3.UP * 0.18, Color("963e2b"))
+			_mesh(node, _cylinder(0.46, 0.8, 0.36, 8), Vector3.UP * 0.54, Color("ce6040"))
+			_mesh(node, _cylinder(0.23, 0.48, 0.18, 7), Vector3(0.05, 0.81, 0), Color("f59161"))
+			mounds[id] = node
+		var scale_factor := 1.0 if mound.clay > 4 else (0.75 if mound.clay > 2 else 0.5)
+		mounds[id].scale = Vector3.ONE * scale_factor
+		remaining[id] = mounds[id]
+	for id in mounds:
+		if not remaining.has(id):
+			mounds[id].queue_free()
+	mounds = remaining
+
+
 func sync_workbench(data: Dictionary) -> void:
 	shop.sync(data.workbench, data.inventory, data.items)
 	if not bench:
@@ -449,6 +475,18 @@ func sync_workbench(data: Dictionary) -> void:
 		_box(bed, Vector3(1.3, 0.32, 2.2), Vector3.UP * 0.16, "773d24")
 		_box(bed, Vector3(1.2, 0.23, 2.1), Vector3.UP * 0.43, "309a90")
 		_box(bed, Vector3(1, 0.15, 0.46), Vector3(0, 0.6, -0.72), "fff1d6")
+	if "brick_oven" in data.workbench.built and not oven:
+		oven = Node3D.new()
+		add_child(oven)
+		oven.position = Vector3(-3, 0, -2)
+		oven.rotation.y = 0.45
+		_box(oven, Vector3(1.9, 0.45, 1.6), Vector3.UP * 0.225, "6c6870")
+		_box(oven, Vector3(1.62, 0.75, 1.35), Vector3.UP * 0.82, "48282a")
+		for row in 3:
+			for side in [-1, 1]:
+				_box(oven, Vector3(0.4, 0.23, 1.45), Vector3(side * 0.63, 0.57 + row * 0.25, 0), "bd5031")
+		_box(oven, Vector3(1.8, 0.24, 1.5), Vector3.UP * 1.31, "dd7448")
+		_box(oven, Vector3(0.46, 0.55, 0.46), Vector3(0, 1.7, -0.36), "9f432e")
 
 
 func sync_animals(snapshot: Array) -> void:

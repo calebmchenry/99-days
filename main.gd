@@ -203,6 +203,12 @@ func _send_position(kind: String, ground: Vector2) -> void:
 		socket.send_text(JSON.stringify({"type": kind, "x": ground.x, "z": ground.y}))
 
 
+func _swing(tool: String) -> void:
+	if tool == "shovel":
+		var pos: Vector3 = clearing.player.position
+		_send_position("dig", Vector2(pos.x, pos.z))
+
+
 func _drop_item(kind: String) -> void:
 	if socket.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return
@@ -280,8 +286,10 @@ func _show_session(data: Dictionary) -> void:
 			clearing.fishing.request.connect(_fish)
 			clearing.pickup_requested.connect(func(pos): _send_position("pickup", pos))
 			clearing.safety_changed.connect(_report_safety)
+			clearing.controls.swing.connect(_swing)
 			clearing.controls.drop_requested.connect(_drop_item)
 			clearing.shop.craft.connect(_craft)
+		clearing.sync_mounds(data.get("mounds", []))
 		if data.has("workbench"):
 			clearing.sync_workbench(data)
 		if data.has("items"):

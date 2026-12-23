@@ -280,6 +280,9 @@ func _draw_inventory() -> void:
 			draw_circle(Vector2(-12, -11), 8, Color("76e0df"))
 			draw_colored_polygon(PackedVector2Array([Vector2(-7,-11), Vector2(1,-18), Vector2(1,-4)]), cream)
 			draw_circle(Vector2(-15, -13), 2, Color("10232b"))
+		elif kind == "clay":
+			draw_circle(Vector2(-12, -10), 10, Color("bd5031"))
+			draw_circle(Vector2(-10, -13), 7, Color("ff9964"))
 		elif kind == "wood":
 			draw_line(Vector2(-16, -4), Vector2(-3, -15), Color("ba6235"), 12)
 			draw_circle(Vector2(-16, -4), 6, Color("ffce78"))
