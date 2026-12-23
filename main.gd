@@ -1,5 +1,6 @@
 extends Control
 
+const Clearing := preload("res://clearing.gd")
 const DAY_MS := 180000
 const NIGHT_MS := 90000
 const CYCLE_MS := DAY_MS + NIGHT_MS
@@ -18,6 +19,7 @@ var detail := ""
 var action := Button.new()
 var roster := ScrollContainer.new()
 var names := Label.new()
+var clearing: Clearing
 
 
 func _ready() -> void:
@@ -83,6 +85,9 @@ func _process(_delta: float) -> void:
 			if retry_at < 0:
 				action.hide()
 				roster.hide()
+				if clearing:
+					clearing.queue_free()
+					clearing = null
 				phase = "title"
 				heading = "99 Days"
 				detail = "Reconnecting…"
@@ -119,6 +124,8 @@ func _update_cycle(elapsed_ms: int) -> int:
 	countdown = "%s in %d:%02d" % [event, floori(seconds / 60.0), seconds % 60]
 	var fade := smoothstep(0.0, WARNING_MS, WARNING_MS - remaining)
 	daylight = 1.0 - fade if day else fade
+	if clearing:
+		clearing.set_light(daylight)
 	queue_redraw()
 	var until_tick := (remaining - 1) % 1000 + 1
 	return mini(50, until_tick) if remaining <= WARNING_MS else until_tick
@@ -142,33 +149,33 @@ func _show_session(data: Dictionary) -> void:
 			rows.append(row)
 		names.text = "\n".join(rows)
 	else:
+		if not clearing:
+			clearing = Clearing.new()
+			add_child(clearing)
 		var count: int = data.players.size()
 		detail = "1 player at camp" if count == 1 else "%d players at camp" % count
 	queue_redraw()
 
 
 func _draw() -> void:
-	var light := daylight if phase == "game" else 0.0
-	var twilight := 1.0 - absf(2.0 * light - 1.0)
-	var sky := Color("10232b").lerp(Color("306e91"), light).lerp(Color("90465a"), twilight)
-	var horizon := sky.lerp(Color("ffc17a"), twilight * 0.55).lerp(Color("91dccc"), light * 0.3)
-	draw_polygon(PackedVector2Array([
-		Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)
-	]), PackedColorArray([sky, sky, horizon, horizon]))
+	if phase == "game":
+		draw_set_transform(Vector2(size.x / 2, 0))
+		_center_text(heading + "  ·  " + countdown, 30, 19, Color("fff1d6"))
+		_center_text(detail, 51, 15, Color.WHITE)
+		return
+	var sky := Color("10232b")
+	draw_rect(Rect2(Vector2.ZERO, size), sky)
 	draw_set_transform(size / 2)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 99
 	for i in range(100):
 		var star := Vector2(rng.randf_range(-size.x / 2, size.x / 2), rng.randf_range(-size.y / 2, -45))
-		draw_circle(star, rng.randf_range(0.4, 1.3), Color(Color("a0c7bd"), 1.0 - light))
-	var orb := Vector2(123, -143 + 40 * twilight)
-	draw_circle(orb, 18 + 4 * light, Color("ffe2a6").lerp(Color("fff2ac"), light))
-	var cutout := orb - Vector2(7, 6) * (1.0 + 3.3 * light)
-	if light < 1.0:
-		draw_circle(cutout, 17, sky.lerp(horizon, 0.5 + cutout.y / size.y))
+		draw_circle(star, rng.randf_range(0.4, 1.3), Color("a0c7bd"))
+	var orb := Vector2(123, -143)
+	draw_circle(orb, 18, Color("ffe2a6"))
+	draw_circle(orb - Vector2(7, 6), 17, sky)
 	for layer in range(2):
 		var color := Color("193d40") if layer == 0 else Color("0a1a21")
-		color = color.lerp(Color("418675") if layer == 0 else Color("184942"), light)
 		var ground := 100 + layer * 35
 		draw_rect(Rect2(-size.x / 2, ground, size.x, size.y / 2 - ground), color)
 		for x in range(-int(size.x / 2) - 40, int(size.x / 2) + 40, 32):
@@ -194,11 +201,7 @@ func _draw() -> void:
 		]), Color("ffda91"))
 		draw_line(Vector2(-26, -58), Vector2(26, -58), Color("ffda91"), 5)
 		_center_text(heading, 17, 60, Color("fff1d6"))
-	if phase == "game":
-		_center_text(countdown, 54, 22, Color("ffedb8"))
-		_center_text(detail, 86, 18, Color.WHITE)
-	else:
-		_center_text(detail, 86, 18, Color("b6e6d5"))
+	_center_text(detail, 86, 18, Color("b6e6d5"))
 
 
 func _center_text(value: String, y: int, height: int, color: Color) -> void:

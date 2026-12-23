@@ -36,9 +36,16 @@ This exports the single-threaded Web build to `build/web`, installs server depen
 
 If the leader leaves before starting, the next player becomes leader. Late arrivals enter an active game immediately. A disconnected browser retries automatically with a new player number. Close all joined tabs to reset the session.
 
-Stop the server with Ctrl+C. Use `make web` to rebuild while serving, then reload the browsers. Use `make serve` to serve an existing build or `make test` to export and test the day/night cycle, asset delivery, and multiplayer lobby.
+Stop the server with Ctrl+C. Use `make web` to rebuild while serving, then reload the browsers. Use `make serve` to serve an existing build or `make test` to export and test touch controls, the day/night cycle, asset delivery, and multiplayer lobby.
 
-This prototype tracks joined players in one in-memory session at `/session`. Gameplay, touch controls, and persistent player identity are still to come.
+## Controls
+
+- Drag the lower-left joystick to move relative to the camera. Push farther to move faster.
+- Drag outside the buttons to orbit the pill. Pinch with two fingers outside the buttons to zoom. You can keep moving while adjusting the camera.
+- Tap the lower-right arrow to jump. Land before jumping again.
+- On desktop, use the arrow keys, mouse drag, scroll wheel, and Space.
+
+The clearing is a flat test area with a circular movement boundary. Each browser controls its own pill locally. The lobby, player count, and clock are shared. Other players’ positions are not yet synchronized.
 
 ## First playable milestone
 
