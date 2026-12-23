@@ -8,7 +8,8 @@ import { developmentTLS } from './tls.js';
 
 test('one HTTPS port serves the Web export and runs a leader-controlled lobby', { timeout: 5000 }, async t => {
   const tls = developmentTLS([]);
-  const server = createSession(tls);
+  let now = 5000;
+  const server = createSession(tls, () => now);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const host = '127.0.0.1:' + server.address().port;
@@ -37,7 +38,9 @@ test('one HTTPS port serves the Web export and runs a leader-controlled lobby', 
   }
   async function session(peer, id, players, phase = 'lobby') {
     const [data] = await once(peer, 'message');
-    assert.deepEqual(JSON.parse(data), { type: 'session', id, phase, players, leader: players[0] });
+    const expected = { type: 'session', id, phase, players, leader: players[0] };
+    if (phase === 'game') expected.elapsedMs = now - 5000;
+    assert.deepEqual(JSON.parse(data), expected);
   }
 
   const first = join();
@@ -56,8 +59,9 @@ test('one HTTPS port serves the Web export and runs a leader-controlled lobby', 
 
   second.send('start');
   await Promise.all([session(second, 2, [2, 3], 'game'), session(third, 3, [2, 3], 'game')]);
+  now += 210000;
   const late = join();
-  await session(late, 4, [2, 3, 4], 'game');
+  await Promise.all([second, third, late].map((peer, i) => session(peer, i + 2, [2, 3, 4], 'game')));
   await Promise.all([second, third, late].map(peer => {
     peer.close();
     return once(peer, 'close');

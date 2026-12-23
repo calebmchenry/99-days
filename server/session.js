@@ -32,7 +32,7 @@ function serveGame(req, res) {
   res.on('close', () => stream.destroy());
 }
 
-export function createSession(tls) {
+export function createSession(tls, now = () => performance.now()) {
   const server = createServer(tls, serveGame);
   const room = new WebSocketServer({
     server, path: '/session', maxPayload: 4096,
@@ -40,15 +40,17 @@ export function createSession(tls) {
   });
   let nextId = 1;
 
-  let phase = 'lobby';
+  let startedAt = null;
 
   function publish() {
     // The WebSocket server keeps clients in join order and removes closed peers.
     const players = [...room.clients].map(peer => peer.id);
-    if (!players.length) phase = 'lobby';
+    if (!players.length) startedAt = null;
+    const phase = startedAt === null ? 'lobby' : 'game';
+    const elapsedMs = startedAt === null ? undefined : now() - startedAt;
     for (const peer of room.clients) {
       if (peer.readyState === WebSocket.OPEN) {
-        peer.send(JSON.stringify({ type: 'session', id: peer.id, phase, players, leader: players[0] }));
+        peer.send(JSON.stringify({ type: 'session', id: peer.id, phase, elapsedMs, players, leader: players[0] }));
       }
     }
   }
@@ -59,9 +61,9 @@ export function createSession(tls) {
     peer.on('pong', () => { peer.alive = true; });
     peer.on('error', () => peer.terminate());
     peer.on('message', (data, binary) => {
-      if (binary || phase !== 'lobby' || peer !== room.clients.values().next().value) return;
+      if (binary || startedAt !== null || peer !== room.clients.values().next().value) return;
       if (data.toString() === 'start') {
-        phase = 'game';
+        startedAt = now();
         publish();
       }
     });
@@ -76,6 +78,10 @@ export function createSession(tls) {
       else {
         peer.alive = false;
         peer.ping();
+        // Resync browsers after backgrounding or device sleep.
+        if (startedAt !== null && peer.readyState === WebSocket.OPEN) {
+          peer.send(JSON.stringify({ type: 'clock', elapsedMs: now() - startedAt }));
+        }
       }
     }
   }, 15000);

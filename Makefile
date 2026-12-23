@@ -16,4 +16,5 @@ serve: server/node_modules/.package-lock.json
 	node server/index.js
 
 test: web server/node_modules/.package-lock.json
+	"$(GODOT)" --headless --script server/cycle_test.gd
 	npm test --prefix server

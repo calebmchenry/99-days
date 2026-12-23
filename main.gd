@@ -1,5 +1,14 @@
 extends Control
 
+const DAY_MS := 180000
+const NIGHT_MS := 90000
+const CYCLE_MS := DAY_MS + NIGHT_MS
+const WARNING_MS := 20000
+
+var start_ticks := 0
+var next_update := 0
+var daylight := 0.0
+var countdown := ""
 var socket := WebSocketPeer.new()
 var endpoint: String
 var retry_at := -1
@@ -86,8 +95,33 @@ func _process(_delta: float) -> void:
 		WebSocketPeer.STATE_OPEN:
 			while socket.get_available_packet_count() > 0:
 				var data = JSON.parse_string(socket.get_packet().get_string_from_utf8())
-				if data is Dictionary and data.get("type") == "session":
-					_show_session(data)
+				if data is Dictionary:
+					if data.get("type") == "session":
+						_show_session(data)
+					if data.has("elapsedMs"):
+						start_ticks = Time.get_ticks_msec() - int(data.elapsedMs)
+						next_update = 0
+	if phase == "game":
+		var ticks := Time.get_ticks_msec()
+		if ticks >= next_update:
+			next_update = ticks + _update_cycle(ticks - start_ticks)
+
+
+# Return the delay until the next countdown tick or fade frame.
+func _update_cycle(elapsed_ms: int) -> int:
+	var cycle_time := elapsed_ms % CYCLE_MS
+	var day := cycle_time < DAY_MS
+	var remaining := (DAY_MS if day else CYCLE_MS) - cycle_time
+	var number := 1 + floori(float(elapsed_ms) / CYCLE_MS)
+	heading = ("Day %d" if day else "Night %d") % number
+	var seconds := ceili(remaining / 1000.0)
+	var event := "Nightfall" if day else "Sunrise"
+	countdown = "%s in %d:%02d" % [event, floori(seconds / 60.0), seconds % 60]
+	var fade := smoothstep(0.0, WARNING_MS, WARNING_MS - remaining)
+	daylight = 1.0 - fade if day else fade
+	queue_redraw()
+	var until_tick := (remaining - 1) % 1000 + 1
+	return mini(50, until_tick) if remaining <= WARNING_MS else until_tick
 
 
 func _show_session(data: Dictionary) -> void:
@@ -108,24 +142,33 @@ func _show_session(data: Dictionary) -> void:
 			rows.append(row)
 		names.text = "\n".join(rows)
 	else:
-		heading = "Day 1"
 		var count: int = data.players.size()
 		detail = "1 player at camp" if count == 1 else "%d players at camp" % count
 	queue_redraw()
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("10232b"))
+	var light := daylight if phase == "game" else 0.0
+	var twilight := 1.0 - absf(2.0 * light - 1.0)
+	var sky := Color("10232b").lerp(Color("306e91"), light).lerp(Color("90465a"), twilight)
+	var horizon := sky.lerp(Color("ffc17a"), twilight * 0.55).lerp(Color("91dccc"), light * 0.3)
+	draw_polygon(PackedVector2Array([
+		Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)
+	]), PackedColorArray([sky, sky, horizon, horizon]))
 	draw_set_transform(size / 2)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 99
 	for i in range(100):
 		var star := Vector2(rng.randf_range(-size.x / 2, size.x / 2), rng.randf_range(-size.y / 2, -45))
-		draw_circle(star, rng.randf_range(0.4, 1.3), Color("a0c7bd"))
-	draw_circle(Vector2(123, -143), 18, Color("ffe2a6"))
-	draw_circle(Vector2(116, -149), 17, Color("10232b"))
+		draw_circle(star, rng.randf_range(0.4, 1.3), Color(Color("a0c7bd"), 1.0 - light))
+	var orb := Vector2(123, -143 + 40 * twilight)
+	draw_circle(orb, 18 + 4 * light, Color("ffe2a6").lerp(Color("fff2ac"), light))
+	var cutout := orb - Vector2(7, 6) * (1.0 + 3.3 * light)
+	if light < 1.0:
+		draw_circle(cutout, 17, sky.lerp(horizon, 0.5 + cutout.y / size.y))
 	for layer in range(2):
 		var color := Color("193d40") if layer == 0 else Color("0a1a21")
+		color = color.lerp(Color("418675") if layer == 0 else Color("184942"), light)
 		var ground := 100 + layer * 35
 		draw_rect(Rect2(-size.x / 2, ground, size.x, size.y / 2 - ground), color)
 		for x in range(-int(size.x / 2) - 40, int(size.x / 2) + 40, 32):
@@ -151,9 +194,16 @@ func _draw() -> void:
 		]), Color("ffda91"))
 		draw_line(Vector2(-26, -58), Vector2(26, -58), Color("ffda91"), 5)
 		_center_text(heading, 17, 60, Color("fff1d6"))
-	_center_text(detail, 86, 18, Color("b6e6d5"))
+	if phase == "game":
+		_center_text(countdown, 54, 22, Color("ffedb8"))
+		_center_text(detail, 86, 18, Color.WHITE)
+	else:
+		_center_text(detail, 86, 18, Color("b6e6d5"))
 
 
 func _center_text(value: String, y: int, height: int, color: Color) -> void:
+	if phase == "game":
+		draw_string_outline(ThemeDB.fallback_font, Vector2(-200, y), value,
+				HORIZONTAL_ALIGNMENT_CENTER, 400, height, 5, Color("10232bbf"))
 	draw_string(ThemeDB.fallback_font, Vector2(-200, y), value,
 			HORIZONTAL_ALIGNMENT_CENTER, 400, height, color)
