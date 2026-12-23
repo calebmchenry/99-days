@@ -8,6 +8,9 @@ const DETAILS := {
 	"fishing_pole": "Aim at water and hook on !",
 	"axe": "Select in inventory to swing",
 	"upgrade": "Unlock bed, tools and brick oven",
+	"upgrade_3": "Unlock spear, bow and arrows",
+	"spear": "Thrust at wildlife within 3 m",
+	"bow": "Drag to aim, tap Shoot",
 	"bed": "Heal 25 HP in camp at dawn",
 	"pickaxe": "Swing near large rocks for stone",
 	"shovel": "Swing near red mounds for clay",
@@ -19,6 +22,7 @@ var title := Label.new()
 var supplies := Label.new()
 var rows := VBoxContainer.new()
 var buttons := {}
+var arrow_recipe := ""
 var origin := Vector2.ZERO
 var radius := 0.0
 var mapped := false
@@ -130,13 +134,28 @@ func sync(bench: Dictionary, inventory: Dictionary, items: Array) -> void:
 					affordable = false
 		row.disabled = owned or locked or not affordable
 		var label := "Upgrade to tier 2" if id == "upgrade" else id.capitalize()
+		if id == "upgrade_3":
+			label = "Upgrade to tier 3"
+		elif id == "arrows":
+			label = "%d arrows" % recipe.count
 		var cost := " + ".join(materials)
 		if owned:
 			cost = "Built"
 		elif locked:
 			cost = "Tier %d" % recipe.tier
-		row.text = "%s   ·   %s\n%s" % [label, cost, DETAILS[id]]
+		var heading := "%s   ·   %s" % [label, cost]
+		if id == "arrows":
+			arrow_recipe = heading
+		else:
+			row.text = heading + "\n" + DETAILS[id]
+	set_arrows(int(bench.get("arrows", 0)))
 	queue_redraw()
+
+
+func set_arrows(count: int) -> void:
+	if buttons.has("arrows"):
+		var row: Button = buttons.arrows
+		row.text = arrow_recipe + "\nCamp supply · %d arrows" % count
 
 
 func track(ground: Vector2, yaw: float, extent: float) -> void:

@@ -39,6 +39,10 @@ const Fishing := preload("res://fishing.gd")
 var fishing := Fishing.new()
 var ponds: Array = []
 var trees: Array = []
+var spear := Node3D.new()
+var bow := Node3D.new()
+var flights := {}
+var thrust := 0.0
 var animals := {}
 var destinations := {}
 var threat := ""
@@ -66,6 +70,8 @@ func _ready() -> void:
 	player.add_child(avatar)
 	avatar.position.y = 0.9
 	_avatar(avatar)
+	_weapons()
+	controls.swing.connect(_thrust)
 	add_child(camera)
 	camera.environment = sky
 	sky.background_mode = Environment.BG_COLOR
@@ -118,9 +124,20 @@ func _zoom(factor: float) -> void:
 	_follow()
 
 
+func aim_range() -> float:
+	return pow(18.0, inverse_lerp(-1.25, -0.04, pitch))
+
+
 func _follow() -> void:
-	camera.rotation = Vector3(pitch, yaw, 0)
-	camera.position = player.position + Vector3.UP * 1.1 + camera.basis.z * distance
+	var aiming := controls.selected == "bow" and not carrier_id
+	var height := 2.55 if aiming else 1.1
+	# Keep the center ray on the same torso-height point used by the server.
+	var tilt := -atan2(player.position.y + height - 0.85, aim_range()) if aiming else pitch
+	camera.rotation = Vector3(tilt, yaw, 0)
+	camera.position = player.position + Vector3.UP * height + camera.basis.z * distance
+	player.rotation.y = yaw
+	bow.visible = aiming
+	spear.visible = controls.selected == "spear" and not carrier_id
 
 
 func _jump() -> void:
@@ -156,6 +173,7 @@ func _physics_process(delta: float) -> void:
 	if not carrier_id:
 		_update_action(nearby, ground)
 	_move_animals(delta)
+	_move_weapons(delta)
 
 
 func _move_player(delta: float) -> void:
@@ -566,6 +584,7 @@ func _sync_deposits(nodes: Dictionary, snapshot: Array, kind: String) -> Diction
 
 
 func sync_workbench(data: Dictionary) -> void:
+	controls.arrows = int(data.workbench.get("arrows", 0))
 	shop.sync(data.workbench, data.inventory, data.items)
 	if not bench:
 		bench = Node3D.new()
@@ -686,3 +705,66 @@ func _deer() -> Node3D:
 			_box(body, Vector3(0.08, 0.46, 0.08), Vector3(side * (0.38 + tine * 0.28), 3.34 + tine * 0.24, -0.15), bone)
 	body.set_meta("limbs", limbs)
 	return body
+
+
+func _weapons() -> void:
+	player.add_child(spear)
+	_box(spear, Vector3(0.07, 0.07, 2.2), Vector3.ZERO, "d88a42")
+	_mesh(spear, _cylinder(0, 0.14, 0.4, 5), Vector3.FORWARD * 1.3, Color("c8d9e9"))
+	spear.get_child(-1).rotation.x = -PI / 2
+	player.add_child(bow)
+	bow.position = Vector3(0.48, 1.2, -0.5)
+	_box(bow, Vector3(0.07, 0.38, 0.08), Vector3.ZERO, "773d24")
+	for side: float in [-1.0, 1.0]:
+		_box(bow, Vector3(0.06, 0.65, 0.07), Vector3(0, side * 0.45, 0.15), "dc954c")
+		bow.get_child(-1).rotation.x = side * 0.52
+	_box(bow, Vector3(0.02, 1.46, 0.02), Vector3.BACK * 0.31, "fff1d6")
+
+
+func _thrust(tool: String) -> void:
+	if tool == "spear" and thrust <= 0:
+		thrust = 0.55
+
+
+func combat_event(data: Dictionary) -> void:
+	var id := int(data.id)
+	match data.type:
+		"arrow":
+			controls.arrows = int(data.arrows)
+			controls.queue_redraw()
+			shop.set_arrows(controls.arrows)
+			var arrow := Node3D.new()
+			add_child(arrow)
+			arrow.position = Vector3(data.x, data.y, data.z)
+			_box(arrow, Vector3(0.05, 0.05, 0.9), Vector3.BACK * 0.45, "ffce78")
+			_box(arrow, Vector3(0.16, 0.16, 0.2), Vector3.BACK * 0.8, "ff693c")
+			for part in arrow.get_children():
+				part.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			flights[id] = {"node": arrow, "velocity": Vector3(data.vx, data.vy, data.vz), "gravity": data.gravity}
+		"impact":
+			if flights.has(id):
+				flights[id].node.queue_free()
+				flights.erase(id)
+		"hit":
+			if animals.has(id):
+				var body: Node3D = animals[id]
+				if data.killed:
+					body.queue_free()
+					animals.erase(id)
+					destinations.erase(id)
+				else:
+					var flash := body.create_tween()
+					var normal := body.scale
+					body.scale *= 1.15
+					flash.tween_property(body, "scale", normal, 0.14)
+
+
+func _move_weapons(delta: float) -> void:
+	thrust = maxf(0, thrust - delta)
+	spear.position = Vector3(0.46, 1, -0.48 - sin(thrust / 0.55 * PI) * 1.02)
+	for flight in flights.values():
+		var arrow: Node3D = flight.node
+		var acceleration := Vector3.DOWN * float(flight.gravity)
+		arrow.position += flight.velocity * delta + acceleration * delta * delta * 0.5
+		flight.velocity += acceleration * delta
+		arrow.look_at(arrow.position + flight.velocity)

@@ -144,6 +144,8 @@ func _process(_delta: float) -> void:
 				connection_deadline = now + 15000
 				if data.get("type") == "session":
 					_show_session(data)
+				elif data.get("type") in ["arrow", "impact", "hit"] and clearing:
+					clearing.combat_event(data)
 				elif data.get("type") == "fishing" and clearing:
 					clearing.fishing.sync(data)
 					clearing.controls.fishing_state = data.state
@@ -210,7 +212,14 @@ func _send_position(kind: String, ground: Vector2) -> void:
 
 
 func _swing(tool: String) -> void:
-	if tool in ["shovel", "pickaxe"]:
+	if tool in ["bow", "spear"] and socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		var pos := clearing.player.position
+		_send_position("position", Vector2(pos.x, pos.z))
+		socket.send_text(JSON.stringify({
+			"type": "attack", "weapon": tool, "x": pos.x, "z": pos.z,
+			"yaw": clearing.yaw, "range": clearing.aim_range()
+		}))
+	elif tool in ["shovel", "pickaxe"]:
 		var pos: Vector3 = clearing.player.position
 		_send_position("dig" if tool == "shovel" else "mine", Vector2(pos.x, pos.z))
 

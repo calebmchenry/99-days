@@ -30,6 +30,9 @@ func _initialize() -> void:
 	for id in ["map", "axe", "upgrade", "bed", "pickaxe", "shovel"]:
 		session.workbench.recipes.append({"id": id, "tier": 2 if id == "bed" else 1, "wood": 1, "stone": 0})
 	session.workbench.recipes.append({"id": "brick_oven", "tier": 2, "wood": 0, "stone": 1, "clay": 4})
+	session.workbench.recipes.append({"id": "upgrade_3", "tier": 2, "wood": 4, "stone": 2})
+	for id in ["spear", "bow", "arrows"]:
+		session.workbench.recipes.append({"id": id, "tier": 3, "wood": 1, "stone": 1, "count": 6})
 	session.mounds = [{"id": 0, "x": 12, "z": 0, "clay": 6}]
 	game._show_session(session)
 	var world = game.clearing
@@ -128,6 +131,46 @@ func _initialize() -> void:
 	session.boulders = []
 	game._show_session(session)
 	if not world.boulders.is_empty():
+		quit(1)
+		return
+	if not shop.buttons.bow.disabled or not shop.buttons.arrows.disabled:
+		quit(1)
+		return
+	session.workbench.tier = 3
+	session.workbench.built.append_array(["upgrade_3", "spear", "bow"])
+	game._show_session(session)
+	var attacks := []
+	pad.swing.connect(func(tool): attacks.append(tool))
+	touch(pad._slot_center(pad.slots.find("bow")))
+	world._physics_process(0.01)
+	touch(pad.action_center)
+	if not attacks.is_empty() or not world.bow.visible or shop.buttons.arrows.disabled:
+		printerr("An empty bow must wait for arrows")
+		quit(1)
+		return
+	session.workbench.arrows = 6
+	game._show_session(session)
+	touch(pad.action_center)
+	for tilt in [-1.25, -0.56, -0.04]:
+		world.pitch = tilt
+		world.yaw = 0.72
+		world._follow()
+		var target: Vector3 = world.player.position + Vector3.FORWARD.rotated(Vector3.UP, world.yaw) * world.aim_range()
+		target.y = 0.85
+		if world.camera.unproject_position(target).distance_to(pad.size / 2) > 0.1:
+			printerr("Bow dot should line up with the target")
+			quit(1)
+			return
+	world.combat_event({"type": "arrow", "id": 4, "arrows": 5, "x": 0, "y": 1.2, "z": 0, "vx": 0, "vy": 4, "vz": -16, "gravity": 10})
+	world._move_weapons(0.5)
+	if pad.arrows != 5 or not world.flights[4].node.position.is_equal_approx(Vector3(0, 1.95, -8)):
+		quit(1)
+		return
+	world.combat_event({"type": "impact", "id": 4})
+	touch(pad._slot_center(pad.slots.find("spear")))
+	world._physics_process(0.01)
+	touch(pad.action_center)
+	if attacks != ["bow", "spear"] or not world.spear.visible or not world.flights.is_empty():
 		quit(1)
 		return
 	quit()

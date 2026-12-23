@@ -1,3 +1,4 @@
+import { launch, advance, spearTarget } from './combat.js';
 import { generatePonds, cast, rollFish } from './fishing.js';
 import { mapTier, spawnAnimals, stepAnimals, nearbyAnimals, NightHunt } from './wildlife.js';
 import { generateTrees, generateMounds, generateBoulders, dropWood } from './forest.js';
@@ -31,6 +32,10 @@ const recipes = [
   { id: 'pickaxe', tier: 2, wood: 2, stone: 1 },
   { id: 'shovel', tier: 2, wood: 1, stone: 1 },
   { id: 'brick_oven', tier: 2, wood: 0, stone: 1, clay: 4 },
+  { id: 'upgrade_3', tier: 2, wood: 4, stone: 2 },
+  { id: 'spear', tier: 3, wood: 2, stone: 1 },
+  { id: 'bow', tier: 3, wood: 3, stone: 0 },
+  { id: 'arrows', tier: 3, wood: 1, stone: 1, count: 6 },
 ];
 // Keep Collect outside the workbench prompt and away from spawn.
 const stones = [
@@ -109,7 +114,10 @@ export function createSession(tls, now = () => performance.now(), populate = spa
   let lastMove = 0;
   let drops = [];
   const built = new Set();
-  const tier = () => built.has('upgrade') ? 2 : 1;
+  let arrows = 0;
+  let nextShot = 0;
+  const shots = new Set();
+  const tier = () => built.has('upgrade_3') ? 3 : built.has('upgrade') ? 2 : 1;
 
   // A null owner marks a spent drop, keeping IDs stable across harvests.
   const owners = new Map();
@@ -128,6 +136,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
 
   function resetPlayer(peer) {
     peer.bodyId = null;
+    peer.nextAttack = 0;
     peer.health = 100;
     spawnPlayer(peer);
   }
@@ -137,6 +146,8 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     daysSurvived = null;
     lastTick = 0;
     built.clear();
+    arrows = 0;
+    shots.clear();
     owners.clear();
     pickupLocks.clear();
     trees = generateTrees(mapTier);
@@ -185,9 +196,55 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     }
     if (needed.wood || needed.stone || needed.clay) return;
     for (const item of payment) owners.set(item, null);
-    built.add(id);
+    if (id === 'arrows') arrows += recipe.count;
+    else built.add(id);
     publish();
   }
+
+  function broadcast(event) {
+    const packet = JSON.stringify(event);
+    for (const socket of room.clients) {
+      if (socket.readyState === WebSocket.OPEN) socket.send(packet);
+    }
+  }
+
+  function strike(target) {
+    if (!target) return;
+    target.health = (target.health ?? (target.kind === 'bear' ? 3 : 2)) - 1;
+    if (!target.health) {
+      if (target === hunt.deer) hunt.deer = null;
+      else animals.splice(animals.indexOf(target), 1);
+    }
+    broadcast({ type: 'hit', id: target.id, killed: !target.health });
+  }
+
+  function attack(peer, { weapon, yaw, range }) {
+    const time = now();
+    if (time < peer.nextAttack || !built.has(weapon) || !Number.isFinite(yaw)) return;
+    if (weapon === 'spear') {
+      strike(spearTarget(peer, yaw, hunt.deer ? [...animals, hunt.deer] : animals));
+    } else if (weapon === 'bow') {
+      if (!arrows || !Number.isFinite(range) || range < 1 || range > 18) return;
+      const shot = { id: ++nextShot, ...launch(peer, yaw, range) };
+      shots.add({ ...shot, start: time, age: 0 });
+      broadcast({ type: 'arrow', ...shot, arrows: --arrows });
+    } else return;
+    peer.nextAttack = time + 550;
+  }
+
+  const flightTimer = setInterval(() => {
+    if (!shots.size || startedAt === null || daysSurvived !== null) return;
+    const time = now();
+    for (const shot of shots) {
+      const impact = advance(shot, (time - shot.start) / 1000,
+        hunt.deer ? [...animals, hunt.deer] : animals, trees, boulders);
+      if (impact) {
+        shots.delete(shot);
+        broadcast({ type: 'impact', id: shot.id });
+        strike(impact.hit);
+      }
+    }
+  }, 33);
 
   function fishingUpdate(peer, state, extra = {}) {
     if (state === 'idle') peer.line = null;
@@ -337,7 +394,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
               rescue: drops[peer.bodyId].ready ? 'safe' : carrier ? 'carried' : 'waiting',
               ...(watching && { carrier: carrierPose(carrier) }),
             }),
-            workbench: { ...bench, recipes, tier: tier(), built: [...built] },
+            workbench: { ...bench, recipes, ...(tier() === 3 && { arrows }), tier: tier(), built: [...built] },
           }),
           ...(phase === 'lost' && { daysSurvived }),
           items, inventory, nextFish, pickupRadius: items ? pickupRadius : undefined,
@@ -382,9 +439,13 @@ export function createSession(tls, now = () => performance.now(), populate = spa
       // Positions come from local movement. Ownership and stack counts stay on the server.
       let request;
       try { request = JSON.parse(message); } catch { return; }
-      if (!['pickup', 'collect', 'carry', 'dig', 'mine', 'position', 'drop', 'craft', 'cast', 'hook', 'cancel'].includes(request?.type)) return;
+      if (!['attack', 'pickup', 'collect', 'carry', 'dig', 'mine', 'position', 'drop', 'craft', 'cast', 'hook', 'cancel'].includes(request?.type)) return;
       const { x, z } = request;
       if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+      if (request.type === 'attack') {
+        if (Math.hypot(x - peer.x, z - peer.z) > 2) return;
+        return attack(peer, request);
+      }
       if (request.type === 'dig') return harvest(mounds, 'clay', 'shovel', x, z);
       if (request.type === 'mine') return harvest(boulders, 'stone', 'pickaxe', x, z);
       if (request.type === 'craft') return craft(peer, request.id, x, z);
@@ -507,6 +568,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     wildlifeTick();
   }, 250);
   server.on('close', () => {
+    clearInterval(flightTimer);
     clearInterval(worldTimer);
     clearInterval(heartbeat);
   });

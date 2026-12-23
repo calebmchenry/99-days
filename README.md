@@ -44,7 +44,7 @@ Stop the server with Ctrl+C. Use `make web` to rebuild while serving, then reloa
 - Drag the lower-left joystick to move relative to the camera. Push farther to move faster.
 - Drag outside the buttons to orbit the pill. Pinch with two fingers outside the buttons to zoom. You can keep moving while adjusting the camera.
 - Tap the lower-right arrow to jump. Land before jumping again.
-- Tap a crafted tool to show **Swing** above Jump. Swing the shovel near a clay mound to dig. Swing the pickaxe near a large rock to mine stone. The axe gives button feedback only. Everyone gets a copy of each tool, and tools stay in the inventory for the run.
+- Tap the axe, shovel or pickaxe to show **Swing** above Jump. Swing the shovel near a clay mound to dig. Swing the pickaxe near a large rock to mine stone. The axe gives button feedback only. Everyone gets a copy of each tool, and tools stay in the inventory for the run.
 - Tap a wood, clay or stone stack to select it. Hold **Drop** above Jump for 3 seconds to leave one item in front of you. Release early or slide off to cancel. Teammates can collect it immediately. You can collect it again after 2 seconds, so move away to leave it behind.
 - On desktop, use the arrow keys, mouse drag, scroll wheel, and Space.
 
@@ -98,8 +98,18 @@ Walk within 3 meters of the table beside spawn and tap **Build** above and to th
 | 2 | Pickaxe | 2 | 1 | 0 | Swing within 2.5 meters of a large rock to mine one stone. |
 | 2 | Shovel | 1 | 1 | 0 | Swing within 2.5 meters of a red mound to knock out one clay. |
 | 2 | Brick oven | 0 | 1 | 4 | Places a shared oven at camp. |
+| 2 | Upgrade to tier 3 | 4 | 2 | 0 | Unlocks the spear, bow and arrows. |
+| 3 | Spear | 2 | 1 | 0 | Tap **Thrust** to hit the nearest animal in front of you within 3 meters. |
+| 3 | Bow | 3 | 0 | 0 | Equip to aim and shoot arrows. |
+| 3 | 6 arrows | 1 | 1 | 0 | Adds six shots to the shared camp supply. Craft as often as needed. |
 
 Clay mounds appear in forest tiers 1 and 2. Each holds six pieces. The mound shrinks after two and four hits and disappears on the sixth. Walk over the floating clay to collect it.
+
+## Bow and spear
+
+Select **Bow**, drag to put the white dot on an animal’s torso and tap **Shoot**. Tilt down to aim closer or up to reach 18 meters. Arrows fly forward at 16 meters per second and arc under gravity, so lead moving targets. Trunks and boulders can block a shot. Every shot uses one camp arrow, even on a miss. The dot turns red when the supply runs out.
+
+Both weapons take two hits to defeat a wolf or night deer and three for a bear. Teammates can combine hits.
 
 ## Fishing
 

@@ -11,7 +11,7 @@ signal drop_requested(kind: String)
 const STICK_RADIUS := 54.0
 const JUMP_RADIUS := 39.0
 const ACTION_RADIUS := 34.0
-const TOOLS := ["axe", "pickaxe", "shovel", "fishing_pole"]
+const TOOLS := ["axe", "pickaxe", "shovel", "fishing_pole", "spear", "bow"]
 const HOLD_MS := 3000
 const SLOT_COUNT := 8
 const COMPACT_WIDTH := 640
@@ -27,6 +27,7 @@ var slot_count := SLOT_COUNT
 var slot_spacing := 0.0
 var next_fish := ""
 var fishing_state := "idle"
+var arrows := 0
 var selected := ""
 var swing_id := -1
 var drop_id := -1
@@ -152,7 +153,7 @@ func _touch(id: int, pos: Vector2, pressed: bool) -> void:
 				swing_id = id
 				if selected == "fishing_pole":
 					fish.emit()
-				else:
+				elif selected != "bow" or arrows > 0:
 					swing.emit(selected)
 		elif drop_id == -1:
 			drop_id = id
@@ -204,6 +205,9 @@ func _drag(id: int, pos: Vector2) -> void:
 
 
 func _draw() -> void:
+	if selected == "bow":
+		draw_circle(size / 2, 5, Color("10232b"), true, -1, true)
+		draw_circle(size / 2, 3, Color.WHITE if arrows else Color("ff795c"), true, -1, true)
 	var ink := Color("10232b99")
 	var rim := Color("fff1d699")
 	draw_circle(stick_center, STICK_RADIUS, ink, true, -1, true)
@@ -238,6 +242,14 @@ func _draw_action() -> void:
 		var label := "Swing"
 		if selected == "fishing_pole":
 			label = "Cast" if fishing_state == "idle" else "Hook"
+		elif selected == "spear":
+			label = "Thrust"
+		elif selected == "bow":
+			label = "Shoot" if arrows else "Empty"
+			draw_set_transform(action_center)
+			var ammo := "%d arrows" % arrows
+			draw_string_outline(ThemeDB.fallback_font, Vector2(-60, -43), ammo, HORIZONTAL_ALIGNMENT_CENTER, 120, 15, 4, Color("10232b"))
+			draw_string(ThemeDB.fallback_font, Vector2(-60, -43), ammo, HORIZONTAL_ALIGNMENT_CENTER, 120, 15)
 		var pressed := swing_id != -1 or (selected == "fishing_pole" and fishing_state == "bite")
 		_draw_action_button(action_center, label, pressed)
 		return
@@ -333,12 +345,20 @@ func _draw_inventory() -> void:
 
 func _draw_tool(kind: String) -> void:
 	var steel := Color("c8d9e9")
+	if kind == "bow":
+		draw_arc(Vector2(-12, 5), 25, -PI / 2, 0, 16, Color("dc954c"), 4, true)
+		draw_line(Vector2(-12, -20), Vector2(13, 5), steel, 2, true)
+		return
 	draw_line(Vector2(-11, 6), Vector2(9, -16), Color("dc954c"), 5, true)
 	match kind:
 		"fishing_pole":
 			draw_line(Vector2(9, -16), Vector2(16, 1), steel, 2, true)
 			draw_circle(Vector2(16, 1), 5, Color("ff6542"))
 			draw_circle(Vector2(-6, 4), 4, steel)
+		"spear":
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(0, -16), Vector2(16, -23), Vector2(10, -7)
+			]), steel)
 		"axe":
 			draw_colored_polygon(PackedVector2Array([
 				Vector2(1, -20), Vector2(9, -17), Vector2(19, -9),

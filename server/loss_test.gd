@@ -103,8 +103,9 @@ func _initialize() -> void:
 	hud.set_inventory(supplies, hud.TOOLS)
 	supplies.body = 1
 	hud.set_inventory(supplies, hud.TOOLS)
-	hud._touch(1, hud._slot_center(8), true)
-	check(hud.selected == "body" and hud.slot_count == 9, "Can select body with full inventory")
+	var full_count: int = supplies.size() + hud.TOOLS.size()
+	hud._touch(1, hud._slot_center(full_count - 1), true)
+	check(hud.selected == "body" and hud.slot_count == full_count, "Can select body with full inventory")
 	var dropped := []
 	hud.drop_requested.connect(func(kind): dropped.append(kind))
 	hud._touch(2, hud.action_center, true)
