@@ -1,3 +1,4 @@
+import { generatePonds, cast, rollFish } from './fishing.js';
 import { mapTier, spawnAnimals, stepAnimals, nearbyAnimals } from './wildlife.js';
 import { generateTrees, dropWood } from './forest.js';
 import { randomUUID } from 'node:crypto';
@@ -24,6 +25,7 @@ const bench = { x: -2, z: 3.5, radius: 3 };
 const recipes = [
   { id: 'map', tier: 1, wood: 1, stone: 0 },
   { id: 'axe', tier: 1, wood: 2, stone: 1 },
+  { id: 'fishing_pole', tier: 1, wood: 2, stone: 0 },
   { id: 'upgrade', tier: 1, wood: 3, stone: 1 },
   { id: 'bed', tier: 2, wood: 4, stone: 0 },
   { id: 'pickaxe', tier: 2, wood: 2, stone: 1 },
@@ -96,6 +98,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
   let lastTick = 0;
   let trees = [];
   let animals = [];
+  let ponds = [];
   let lastMove = 0;
   let drops = [];
   const built = new Set();
@@ -106,6 +109,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
   const pickupLocks = new Map();
 
   function spawnPlayer(peer) {
+    peer.line = null;
     peer.x = 0;
     peer.z = 5;
     peer.lastWildlife = null;
@@ -126,6 +130,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     pickupLocks.clear();
     trees = generateTrees(mapTier);
     animals = populate(trees);
+    ponds = generatePonds(mapTier, [...trees, ...animals]);
     lastMove = startedAt;
     drops = [...stones];
     dropWood(trees, drops, owners);
@@ -152,6 +157,44 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     if (needed.wood || needed.stone) return;
     for (const item of payment) owners.set(item, null);
     built.add(id);
+    publish();
+  }
+
+  function fishingUpdate(peer, state, extra = {}) {
+    if (state === 'idle') peer.line = null;
+    peer.socket.send(JSON.stringify({ type: 'fishing', state, ...extra }));
+  }
+
+  function checkLine(peer, time) {
+    const line = peer.line;
+    if (!line) return;
+    if (Math.hypot(peer.x - line.x, peer.z - line.z) > 12) {
+      fishingUpdate(peer, 'idle', { note: 'Line too far away' });
+    } else if (time >= line.biteAt + 2500) {
+      fishingUpdate(peer, 'idle', { note: 'Fish got away' });
+    } else if (!line.biting && time >= line.biteAt) {
+      line.biting = true;
+      fishingUpdate(peer, 'bite');
+    }
+  }
+
+  function hook(peer) {
+    const line = peer.line;
+    if (!line) return;
+    if (!line.biting) return fishingUpdate(peer, 'idle', { note: 'Too early' });
+    const fish = rollFish(line.pond.tier);
+    // Land beside the player, tangent to the bank so the fish stays on land.
+    const angle = Math.atan2(peer.z - line.pond.z, peer.x - line.pond.x);
+    const x = peer.x - 0.8 * Math.sin(angle);
+    const z = peer.z + 0.8 * Math.cos(angle);
+    const id = drops.length;
+    drops.push({
+      id, kind: 'fish', ...fish, x, z,
+      origin: { x: line.x, z: line.z, time: now() - startedAt },
+    });
+    // Nobody can collect the catch in midair.
+    pickupLocks.set(id, { until: now() + 1100 });
+    fishingUpdate(peer, 'idle', { note: fish.species + ' · Quality ' + fish.quality });
     publish();
   }
 
@@ -204,19 +247,24 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     for (const peer of participants) {
       if (peer.socket?.readyState === WebSocket.OPEN) {
         const inventory = items ? { wood: 0, stone: 0 } : undefined;
+        let nextFish;
         for (const [id, owner] of owners) {
-          if (inventory && owner === peer) inventory[drops[id].kind]++;
+          if (inventory && owner === peer) {
+            const kind = drops[id].kind;
+            if (kind === 'fish') nextFish ??= drops[id].species;
+            inventory[kind] = (inventory[kind] ?? 0) + 1;
+          }
         }
         peer.socket.send(JSON.stringify({
           type: 'session', id: peer.id, phase, elapsedMs, players, leader: players[0],
           ...(peer.token && { token: peer.token }),
           ...(offline.length && { offline }),
           ...(items && {
-            trees, fireTier, mapTier, health: peer.health, living,
+            trees, ponds, fireTier, mapTier, health: peer.health, living,
             workbench: { ...bench, recipes, tier: tier(), built: [...built] },
           }),
           ...(phase === 'lost' && { daysSurvived }),
-          items, inventory, pickupRadius: items ? pickupRadius : undefined,
+          items, inventory, nextFish, pickupRadius: items ? pickupRadius : undefined,
         }));
       }
     }
@@ -257,15 +305,23 @@ export function createSession(tls, now = () => performance.now(), populate = spa
       // Positions come from local movement. Ownership and stack counts stay on the server.
       let request;
       try { request = JSON.parse(message); } catch { return; }
-      if (!['pickup', 'position', 'drop', 'craft'].includes(request?.type)) return;
+      if (!['pickup', 'position', 'drop', 'craft', 'cast', 'hook', 'cancel'].includes(request?.type)) return;
       const { x, z } = request;
       if (!Number.isFinite(x) || !Number.isFinite(z)) return;
       if (request.type === 'craft') return craft(peer, request.id, x, z);
-      if (request.type === 'position') {
+      if (['position', 'cast', 'hook', 'cancel'].includes(request.type)) {
         if (Math.hypot(x, z) > mapTier * 30) return;
         peer.x = x;
         peer.z = z;
         peer.exposed = Math.hypot(x, z) > safeRadius;
+        checkLine(peer, now());
+        if (request.type === 'cancel' && peer.line) return fishingUpdate(peer, 'idle');
+        if (request.type === 'hook') return hook(peer);
+        if (request.type === 'cast' && !peer.line && built.has('fishing_pole')) {
+          peer.line = cast(ponds, peer, request.targetX, request.targetZ, now());
+          if (!peer.line) return fishingUpdate(peer, 'idle', { note: 'Aim at pond water' });
+          fishingUpdate(peer, 'cast', { x: peer.line.x, z: peer.line.z });
+        }
         return;
       }
       if (request.type === 'drop') {
@@ -274,7 +330,8 @@ export function createSession(tls, now = () => performance.now(), populate = spa
           if (owner !== peer || drops[id].kind !== request.kind) continue;
           owners.delete(id);
           // A collected log no longer counts against its tree's sunrise harvest.
-          drops[id] = { id, kind: drops[id].kind, x, z };
+          const { tree, origin, ...item } = drops[id];
+          drops[id] = { ...item, x, z };
           pickupLocks.set(id, { player: peer.id, until: now() + 2000 });
           publish();
           break;
@@ -285,7 +342,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
       for (const item of drops) {
         if (!owners.has(item.id) && Math.hypot(x - item.x, z - item.z) <= pickupRadius) {
           const lock = pickupLocks.get(item.id);
-          if (lock?.player === peer.id && now() < lock.until) continue;
+          if (lock && (!lock.player || lock.player === peer.id) && now() < lock.until) continue;
           pickupLocks.delete(item.id);
           owners.set(item.id, peer);
         }
@@ -330,6 +387,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     if (damaged) publish();
     for (const player of players) {
       if (!player.health) continue;
+      checkLine(player, time);
       const nearby = nearbyAnimals(animals, player);
       if (!nearby.length && !player.lastWildlife) continue;
       const packet = JSON.stringify({ type: 'wildlife', animals: nearby });

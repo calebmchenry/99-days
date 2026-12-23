@@ -80,16 +80,31 @@ Walk within 1.5 meters of floating wood or stone to collect it automatically. Th
 
 ## Workbench
 
-Walk within 3 meters of the table beside spawn and tap **Workbench**. Scroll to see all six recipes. Tap a highlighted recipe to spend your own materials. Each build applies to the whole camp until restart, including anyone who joins later. The clock keeps running while the shop is open.
+Walk within 3 meters of the table beside spawn and tap **Workbench**. Scroll to see all seven recipes. Tap a highlighted recipe to spend your own materials. Each build applies to the whole camp until restart, including anyone who joins later. The clock keeps running while the shop is open.
 
 | Tier | Build | Wood | Stone | Effect |
 | --- | --- | ---: | ---: | --- |
 | 1 | Map | 1 | 0 | Shows you in green, fire in orange, logs in gold and stones in blue. |
 | 1 | Axe | 2 | 1 | Adds a selectable tool to every inventory. |
+| 1 | Fishing pole | 2 | 0 | Lets everyone cast at ponds. |
 | 1 | Upgrade to tier 2 | 3 | 1 | Unlocks the bed, pickaxe and shovel. |
 | 2 | Bed | 4 | 0 | Restores up to 25 HP at sunrise for each survivor inside the safe circle. |
 | 2 | Pickaxe | 2 | 1 | Adds a selectable tool to every inventory. |
 | 2 | Shovel | 1 | 1 | Adds a selectable tool to every inventory. |
+
+## Fishing
+
+Select **Pole** and drag the camera to aim. Tilt down for a shorter cast or up to reach up to 9 meters. When the ring turns yellow over a pond, tap **Cast**. Wait for the two-note chime and **!** above the bobber, then tap **Hook** within 2.5 seconds. Hooking early, switching items or moving more than 12 meters from the bobber ends the cast.
+
+The catch lands beside you and can be picked up by anyone after 1.1 seconds. Fish share a stack. Select it to see which species will drop next. Quality runs from 1 (bluegill) to 6 (sturgeon). Higher quality fish are larger. Pond colors on the minimap match the water in each forest tier.
+
+| Tier | Water | Bluegill | Perch | Bass | Trout | Salmon | Sturgeon |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Mint | 60% | 28% | 10% | 2% | 0% | 0% |
+| 2 | Cyan | 35% | 35% | 20% | 8% | 2% | 0% |
+| 3 | Blue | 15% | 25% | 32% | 20% | 7% | 1% |
+| 4 | Violet | 5% | 12% | 25% | 32% | 21% | 5% |
+| 5 | Pink | 0% | 5% | 12% | 28% | 35% | 20% |
 
 ## Campfire
 

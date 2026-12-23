@@ -144,6 +144,14 @@ func _process(_delta: float) -> void:
 				connection_deadline = now + 15000
 				if data.get("type") == "session":
 					_show_session(data)
+				elif data.get("type") == "fishing" and clearing:
+					clearing.fishing.sync(data)
+					clearing.controls.fishing_state = data.state
+					clearing.controls.queue_redraw()
+					if data.has("note"):
+						notice = data.note
+						notice_until = now + 2200
+						queue_redraw()
 				elif data.get("type") == "wildlife" and clearing:
 					clearing.sync_animals(data.animals)
 					queue_redraw()
@@ -204,6 +212,14 @@ func _drop_item(kind: String) -> void:
 	socket.send_text(JSON.stringify({"type": "drop", "kind": kind, "x": ground.x, "z": ground.y}))
 
 
+func _fish(kind: String, target: Vector3) -> void:
+	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		var pos := clearing.player.position
+		socket.send_text(JSON.stringify({
+			"type": kind, "x": pos.x, "z": pos.z, "targetX": target.x, "targetZ": target.z
+		}))
+
+
 func _craft(id: String) -> void:
 	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		var pos := clearing.player.position
@@ -259,7 +275,9 @@ func _show_session(data: Dictionary) -> void:
 		if not clearing:
 			clearing = Clearing.new()
 			clearing.trees = data.get("trees", [])
+			clearing.ponds = data.get("ponds", [])
 			add_child(clearing)
+			clearing.fishing.request.connect(_fish)
 			clearing.pickup_requested.connect(func(pos): _send_position("pickup", pos))
 			clearing.safety_changed.connect(_report_safety)
 			clearing.controls.drop_requested.connect(_drop_item)
@@ -267,7 +285,8 @@ func _show_session(data: Dictionary) -> void:
 		if data.has("workbench"):
 			clearing.sync_workbench(data)
 		if data.has("items"):
-			clearing.sync_items(data.items, data.pickupRadius)
+			clearing.sync_items(data.items, data.pickupRadius, data.get("elapsedMs", 0))
+			clearing.controls.next_fish = data.get("nextFish", "")
 			clearing.controls.set_inventory(data.inventory, data.get("workbench", {}).get("built", []))
 		clearing.set_fire_tier(int(data.get("fireTier", 1)), int(data.get("mapTier", 0)))
 		var count := int(data.get("living", data.players.size()))

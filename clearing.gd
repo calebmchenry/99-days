@@ -27,6 +27,9 @@ var yaw := 0.0
 var pitch := -0.56
 var distance := 5.5
 var vertical_speed := 0.0
+const Fishing := preload("res://fishing.gd")
+var fishing := Fishing.new()
+var ponds: Array = []
 var trees: Array = []
 var animals := {}
 var destinations := {}
@@ -39,6 +42,10 @@ var pickup_delay := 0.0
 
 
 func _ready() -> void:
+	add_child(fishing)
+	controls.fish.connect(fishing.use_pole)
+	controls.put_away.connect(func(): fishing.request.emit("cancel", Vector3.ZERO))
+	shop.ponds = ponds
 	add_child(controls)
 	add_child(shop)
 	shop.shopping.connect(controls.set_shopping)
@@ -65,6 +72,7 @@ func _ready() -> void:
 	add_child(preload("res://campfire.gd").new())
 	_landscape()
 	_forest()
+	_build_ponds()
 	add_child(safe_ring)
 	safe_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	set_fire_tier(1)
@@ -118,6 +126,11 @@ func _physics_process(delta: float) -> void:
 		var offset := ground - trunk
 		if offset.length() < PLAYER_RADIUS + 0.32:
 			ground = trunk + offset.normalized() * (PLAYER_RADIUS + 0.32)
+	for pond in ponds:
+		var center := Vector2(pond.x, pond.z)
+		var offset := ground - center
+		if offset.length() < pond.radius + PLAYER_RADIUS:
+			ground = center + offset.normalized() * (pond.radius + PLAYER_RADIUS)
 	vertical_speed -= 17 * delta
 	var height := maxf(0, player.position.y + vertical_speed * delta)
 	if height == 0:
@@ -128,6 +141,7 @@ func _physics_process(delta: float) -> void:
 		exposed = outside
 		safety_changed.emit(ground)
 	_follow()
+	fishing.track(player.position, yaw, pitch, ponds, controls.selected == "fishing_pole", delta)
 	shop.track(ground, yaw, reveal_radius)
 	if ground.distance_squared_to(drop_center) > 25:
 		_refresh_drops(ground)
@@ -140,9 +154,12 @@ func _physics_process(delta: float) -> void:
 			body.position = body.position.move_toward(goal, 4.5 * delta)
 
 
-func sync_items(items: Array, radius: float) -> void:
+func sync_items(items: Array, radius: float, elapsed_ms := 0.0) -> void:
 	pickup_radius = radius
 	items_in_world = items
+	for item in items:
+		if item.has("origin"):
+			item.landed_at = Time.get_ticks_msec() + item.origin.time + 700 - elapsed_ms
 	_refresh_drops(Vector2(player.position.x, player.position.z))
 
 
@@ -155,7 +172,9 @@ func _refresh_drops(ground: Vector2) -> void:
 			continue
 		var id := int(item.id)
 		if not drops.has(id):
-			var drop := _make_drop(item.kind)
+			var drop := _make_drop(item.kind, int(item.get("quality", 1)))
+			if item.has("origin") and item.landed_at > Time.get_ticks_msec():
+				drop.set_meta("catch", item)
 			add_child(drop)
 			drop.position = Vector3(item.x, 0.55, item.z)
 			drops[id] = drop
@@ -166,9 +185,20 @@ func _refresh_drops(ground: Vector2) -> void:
 	drops = remaining
 
 
-func _make_drop(kind: String) -> Node3D:
+func _make_drop(kind: String, quality := 1) -> Node3D:
 	var drop := Node3D.new()
-	if kind == "wood":
+	if kind == "fish":
+		var body := SphereMesh.new()
+		body.radius = 0.18
+		body.height = 0.72
+		var tint := Color(Fishing.SCALES[quality - 1])
+		_mesh(drop, body, Vector3.ZERO, tint)
+		_mesh(drop, _cylinder(0.04, 0.19, 0.22, 4), Vector3.DOWN * 0.37, tint.lightened(0.3))
+		for side in [-1, 1]:
+			_mesh(drop, _cylinder(0.035, 0.035, 0.06), Vector3(0.14 * side, 0.21, 0), Color("10232b"))
+		drop.rotation.z = PI / 2
+		drop.scale = Vector3.ONE * (0.85 + quality * 0.1)
+	elif kind == "wood":
 		var log_mesh := _cylinder(0.19, 0.19, 0.76)
 		var end := _cylinder(0.15, 0.15, 0.78)
 		_mesh(drop, log_mesh, Vector3.ZERO, Color("96421d"))
@@ -190,6 +220,16 @@ func _update_drops(ground: Vector2, delta: float) -> void:
 	var time := Time.get_ticks_msec() * 0.001
 	for id in drops:
 		var drop: Node3D = drops[id]
+		if drop.has_meta("catch"):
+			var item: Dictionary = drop.get_meta("catch")
+			var t := clampf(1 - (item.landed_at - Time.get_ticks_msec()) / 700.0, 0, 1)
+			var start := Vector3(item.origin.x, 0.15, item.origin.z)
+			drop.position = start.lerp(Vector3(item.x, 0.56, item.z), t)
+			drop.position.y += 7 * t * (1 - t)
+			drop.rotation.y = TAU * t
+			if t < 1:
+				continue
+			drop.remove_meta("catch")
 		drop.position.y = 0.56 + sin(time * 3 + id) * 0.1
 		drop.rotation.y = time * 1.6 + id
 		var pos := Vector2(drop.position.x, drop.position.z)
@@ -300,6 +340,30 @@ func _forest() -> void:
 	_batch(self, _cylinder(0, 1, 1), crowns, needles)
 
 
+func _build_ponds() -> void:
+	if ponds.is_empty():
+		return
+	var discs: Array[Transform3D] = []
+	var colors: Array[Color] = []
+	for pond in ponds:
+		var water := Color(Fishing.WATER[int(pond.tier) - 1])
+		var center := Vector3(pond.x, 0, pond.z)
+		var radius: float = pond.radius
+		var shades := [Color("e6ba78"), water.lightened(0.35), water, water.darkened(0.18)]
+		for i in 4:
+			var width: float = [radius + 0.35, radius, radius - 0.23, radius * 0.7][i]
+			var shape := Basis.from_scale(Vector3(width, 1, width))
+			discs.append(Transform3D(shape, center + Vector3.UP * (0.03 + 0.016 * i)))
+			colors.append(shades[i])
+		for i in 9:
+			var angle := 2.4 * i + center.x
+			var pos := center + Vector3(cos(angle), 0, sin(angle)) * radius * (0.25 + 0.07 * i)
+			var glint := Basis.from_scale(Vector3(0.2 + i * 0.025, 1, 0.04))
+			discs.append(Transform3D(glint, pos + Vector3.UP * 0.095))
+			colors.append(water.lightened(0.55))
+	_batch(self, _cylinder(1, 1, 0.012, 40), discs, colors)
+
+
 func _landscape() -> void:
 	var ground_radius := MAX_TIER * METERS_PER_TIER + 2.0
 	_mesh(self, _cylinder(ground_radius, ground_radius, 1, 64), Vector3.DOWN * 0.5, Color("679852"))
@@ -325,9 +389,18 @@ func _scatter(ring: Node3D, rng: RandomNumberGenerator, inner: float, outer: flo
 	var grass: Array[Color] = []
 	var blades: Array[Transform3D] = []
 	var tips: Array[Color] = []
+	var local_ponds := ponds.filter(func(p): return int(p.tier) == rings.size())
 	for i in int((outer * outer - inner * inner) * 1.3):
 		var angle := rng.randf_range(0, TAU)
 		var pos := Vector3(sin(angle), 0, cos(angle)) * sqrt(rng.randf_range(inner * inner, (outer - 0.65) ** 2))
+		var on_bank := false
+		for pond in local_ponds:
+			var margin: float = pond.radius + 0.35
+			if Vector2(pos.x, pos.z).distance_squared_to(Vector2(pond.x, pond.z)) < margin * margin:
+				on_bank = true
+				break
+		if on_bank:
+			continue
 		var radius := rng.randf_range(0.15, 0.62)
 		patches.append(Transform3D(Basis.from_scale(Vector3(radius, 1, radius)), pos))
 		grass.append(Color("568946").lerp(Color("739f50"), rng.randf()))

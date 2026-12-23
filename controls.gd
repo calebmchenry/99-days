@@ -3,13 +3,15 @@ extends Control
 signal orbit(delta: Vector2)
 signal zoom(factor: float)
 signal jump
+signal fish
+signal put_away
 signal swing(tool: String)
 signal drop_requested(kind: String)
 
 const STICK_RADIUS := 54.0
 const JUMP_RADIUS := 39.0
 const ACTION_RADIUS := 34.0
-const TOOLS := ["axe", "pickaxe", "shovel"]
+const TOOLS := ["axe", "pickaxe", "shovel", "fishing_pole"]
 const HOLD_MS := 3000
 const SLOT_COUNT := 8
 const COMPACT_WIDTH := 640
@@ -19,6 +21,8 @@ var stick_center := Vector2(84, 316)
 var jump_center := Vector2(331, 316)
 var action_center := Vector2.ZERO
 var slot_spacing := 0.0
+var next_fish := ""
+var fishing_state := "idle"
 var selected := ""
 var swing_id := -1
 var drop_id := -1
@@ -126,7 +130,10 @@ func _touch(id: int, pos: Vector2, pressed: bool) -> void:
 		if selected in TOOLS:
 			if swing_id == -1:
 				swing_id = id
-				swing.emit(selected)
+				if selected == "fishing_pole":
+					fish.emit()
+				else:
+					swing.emit(selected)
 		elif drop_id == -1:
 			drop_id = id
 			hold_started = Time.get_ticks_msec()
@@ -145,7 +152,11 @@ func _touch(id: int, pos: Vector2, pressed: bool) -> void:
 			if Rect2(_slot_center(i) - hit / 2, hit).has_point(pos):
 				_cancel_drop()
 				swing_id = -1
+				var previous := selected
 				selected = slots[i] if i < slots.size() else ""
+				if previous == "fishing_pole" and selected != previous:
+					put_away.emit()
+				queue_redraw()
 				return
 		if camera_fingers.size() < 2:
 			camera_fingers[id] = pos
@@ -194,13 +205,18 @@ func _draw_action() -> void:
 	draw_set_transform(action_center)
 	var cream := Color("fff1d6")
 	var font := ThemeDB.fallback_font
-	var pressed := swing_id != -1
+	var pressed := swing_id != -1 or (selected == "fishing_pole" and fishing_state == "bite")
 	draw_circle(Vector2.ZERO, ACTION_RADIUS, Color("ffb456") if pressed else Color("10232bdb"), true, -1, true)
 	draw_circle(Vector2.ZERO, ACTION_RADIUS, cream, false, 2, true)
 	if selected in TOOLS:
-		draw_string(font, Vector2(-34, 6), "Swing", HORIZONTAL_ALIGNMENT_CENTER, 68, 16,
+		var label := "Swing"
+		if selected == "fishing_pole":
+			label = "Cast" if fishing_state == "idle" else "Hook"
+		draw_string(font, Vector2(-34, 6), label, HORIZONTAL_ALIGNMENT_CENTER, 68, 16,
 				Color("10232b") if pressed else cream)
 		return
+	if selected == "fish":
+		draw_string(font, Vector2(-55, -42), next_fish, HORIZONTAL_ALIGNMENT_CENTER, 110, 16, cream)
 	var remaining := HOLD_MS
 	if drop_id != -1:
 		remaining = maxi(0, HOLD_MS - (Time.get_ticks_msec() - hold_started))
@@ -240,9 +256,13 @@ func _draw_inventory() -> void:
 	var cream := Color("fff1d6")
 	var font := ThemeDB.fallback_font
 	if not pickup_timer.is_stopped():
+		var width := minf(size.x - 24, 360)
+		var font_size := 16
+		while font_size > 11 and font.get_string_size(pickup_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > width:
+			font_size -= 1
 		draw_set_transform(center)
-		draw_string_outline(font, Vector2(-85, -88), pickup_text, HORIZONTAL_ALIGNMENT_CENTER, 170, 16, 5, Color("10232b"))
-		draw_string(font, Vector2(-85, -88), pickup_text, HORIZONTAL_ALIGNMENT_CENTER, 170, 16, cream)
+		draw_string_outline(font, Vector2(-width / 2, -88), pickup_text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, 5, Color("10232b"))
+		draw_string(font, Vector2(-width / 2, -88), pickup_text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, cream)
 	var scale_factor := Vector2.ONE * (slot_spacing / 62)
 	for i in SLOT_COUNT:
 		draw_set_transform(_slot_center(i), 0, scale_factor)
@@ -256,6 +276,10 @@ func _draw_inventory() -> void:
 		var kind := slots[i]
 		if kind in TOOLS:
 			_draw_tool(kind)
+		elif kind == "fish":
+			draw_circle(Vector2(-12, -11), 8, Color("76e0df"))
+			draw_colored_polygon(PackedVector2Array([Vector2(-7,-11), Vector2(1,-18), Vector2(1,-4)]), cream)
+			draw_circle(Vector2(-15, -13), 2, Color("10232b"))
 		elif kind == "wood":
 			draw_line(Vector2(-16, -4), Vector2(-3, -15), Color("ba6235"), 12)
 			draw_circle(Vector2(-16, -4), 6, Color("ffce78"))
@@ -268,13 +292,17 @@ func _draw_inventory() -> void:
 			draw_line(Vector2(-18, -3), Vector2(-6, -5), Color("768ba7"), 4)
 		if kind not in TOOLS:
 			draw_string(font, Vector2(-22, 4), str(int(inventory[kind])), HORIZONTAL_ALIGNMENT_RIGHT, 44, 18, Color.WHITE)
-		draw_string(font, Vector2(-28, 21), kind.capitalize(), HORIZONTAL_ALIGNMENT_CENTER, 56, 13, cream)
+		draw_string(font, Vector2(-28, 21), "Pole" if kind == "fishing_pole" else kind.capitalize(), HORIZONTAL_ALIGNMENT_CENTER, 56, 13, cream)
 
 
 func _draw_tool(kind: String) -> void:
 	var steel := Color("c8d9e9")
 	draw_line(Vector2(-11, 6), Vector2(9, -16), Color("dc954c"), 5, true)
 	match kind:
+		"fishing_pole":
+			draw_line(Vector2(9, -16), Vector2(16, 1), steel, 2, true)
+			draw_circle(Vector2(16, 1), 5, Color("ff6542"))
+			draw_circle(Vector2(-6, 4), 4, steel)
 		"axe":
 			draw_colored_polygon(PackedVector2Array([
 				Vector2(1, -20), Vector2(9, -17), Vector2(19, -9),

@@ -49,6 +49,7 @@ test('one HTTPS port serves the Web export and runs a leader-controlled lobby', 
       expected.inventory = { wood: 0, stone: 0 };
       expected.pickupRadius = 1.5;
       expected.workbench = { x: -2, z: 3.5, radius: 3, tier: 1, built: [], recipes: actual.workbench.recipes };
+      expected.ponds = actual.ponds;
       expected.trees = actual.trees;
       assert.equal(actual.trees.length, 450);
       expected.items = actual.items;

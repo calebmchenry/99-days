@@ -5,6 +5,7 @@ signal shopping(active: bool)
 
 const DETAILS := {
 	"map": "Show supplies on a minimap",
+	"fishing_pole": "Aim at water and hook on !",
 	"axe": "Select in inventory to swing",
 	"upgrade": "Unlock bed, pickaxe and shovel",
 	"bed": "Heal 25 HP in camp at dawn",
@@ -21,6 +22,7 @@ var buttons := {}
 var origin := Vector2.ZERO
 var radius := 0.0
 var mapped := false
+var ponds := []
 var markers := []
 var player := Vector2.ZERO
 var facing := 0.0
@@ -152,5 +154,10 @@ func _draw() -> void:
 		for item in markers:
 			var tint := Color("ffce78") if item.kind == "wood" else Color("bbcdeb")
 			draw_circle(Vector2(item.x, item.z) * scale_factor, marker_radius, tint)
+		for pond in ponds:
+			var water := Color(preload("res://fishing.gd").WATER[int(pond.tier) - 1])
+			var point := Vector2(pond.x, pond.z) * scale_factor
+			draw_circle(point, 3.3, Color("10232b"))
+			draw_circle(point, 2.6, water)
 		draw_circle(Vector2.ZERO, 4, Color("ff702e"))
 		draw_circle(player * scale_factor, 3.5, Color("52ffbf"))
