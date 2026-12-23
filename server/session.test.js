@@ -43,6 +43,8 @@ test('one HTTPS port serves the Web export and runs a leader-controlled lobby', 
     if (phase === 'game') {
       expected.elapsedMs = now - 5000;
       expected.fireTier = 1;
+      expected.health = 100;
+      expected.living = players.length;
       expected.inventory = { wood: 0, stone: 0 };
       expected.pickupRadius = 1.5;
       expected.items = actual.items;
@@ -124,4 +126,79 @@ test('nearby drops stack privately and can only be claimed once', { timeout: 500
   }
   winner.close();
   assert.deepEqual((await snapshot(other)).items, initial.items);
+});
+
+test('night damage, team loss and a fresh shared restart', { timeout: 5000 }, async t => {
+  const tls = developmentTLS([]);
+  let now = 0;
+  const server = createSession(tls, () => now);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  function join() {
+    const peer = new WebSocket('wss://127.0.0.1:' + server.address().port + '/session', { ca: tls.cert });
+    t.after(() => peer.terminate());
+    return peer;
+  }
+  async function snapshot(peer) {
+    const [data] = await once(peer, 'message');
+    return JSON.parse(data);
+  }
+  async function position(peer, z) {
+    peer.send(JSON.stringify({ type: 'position', x: 0, z }));
+    peer.ping();
+    await once(peer, 'pong');
+  }
+  const first = join();
+  await snapshot(first);
+  const second = join();
+  const both = () => Promise.all([snapshot(first), snapshot(second)]);
+  await both();
+  first.send('start');
+  const [initial] = await both();
+  first.send(JSON.stringify({ type: 'pickup', x: 1.2, z: 2.6 }));
+  await both();
+  await position(first, 6);
+  await position(second, 5);
+  now = 181000;
+  const [hurt, safe] = await both();
+  assert.equal(hurt.health, 95);
+  assert.equal(safe.health, 100);
+  await position(first, 4);
+  now = 191000;
+  await position(first, 6);
+  now = 210000;
+  const [dead, survivor] = await both();
+  assert.equal(dead.health, 0);
+  assert.equal(survivor.phase, 'game');
+  assert.equal(survivor.living, 1);
+  first.send('restart');
+  first.send(JSON.stringify({ type: 'pickup', x: 2.4, z: 4 }));
+  now = 270000;
+  await position(second, 6);
+  now = 470000;
+  for (const result of await both()) {
+    assert.equal(result.phase, 'lost');
+    assert.equal(result.daysSurvived, 1);
+  }
+  now = 810000;
+  const late = join();
+  for (const result of await Promise.all([snapshot(first), snapshot(second), snapshot(late)])) {
+    assert.equal(result.daysSurvived, 1);
+  }
+  late.close();
+  for (const result of await both()) assert.equal(result.daysSurvived, 1);
+  second.send('restart');
+  for (const fresh of await both()) {
+    assert.equal(fresh.elapsedMs, 0);
+    assert.equal(fresh.health, 100);
+    assert.equal(fresh.living, 2);
+    assert.deepEqual(fresh.items, initial.items);
+    assert.deepEqual(fresh.inventory, initial.inventory);
+  }
+  first.close();
+  assert.equal((await snapshot(second)).living, 1);
+  await position(second, 6);
+  now += 280000;
+  assert.equal((await snapshot(second)).daysSurvived, 0);
 });

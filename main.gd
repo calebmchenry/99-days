@@ -8,6 +8,7 @@ const WARNING_MS := 20000
 
 var start_ticks := 0
 var next_update := 0
+var is_night := false
 var daylight := 0.0
 var countdown := ""
 var socket := WebSocketPeer.new()
@@ -17,6 +18,8 @@ var phase := "title"
 var heading := "99 Days"
 var detail := ""
 var action := Button.new()
+var quit_button: Button
+var health := 100
 var roster := ScrollContainer.new()
 var names := Label.new()
 var clearing: Clearing
@@ -39,6 +42,11 @@ func _ready() -> void:
 		action.add_theme_stylebox_override(state, style)
 		action.add_theme_color_override("font_" + state + "_color", Color("15262b"))
 	action.add_theme_color_override("font_color", Color("15262b"))
+	quit_button = action.duplicate()
+	add_child(quit_button)
+	quit_button.text = "Quit"
+	quit_button.hide()
+	quit_button.pressed.connect(_quit_run)
 	action.pressed.connect(_on_action)
 
 	add_child(roster)
@@ -54,13 +62,29 @@ func _ready() -> void:
 
 
 func _layout() -> void:
-	action.position = size / 2 + Vector2(-96, 54)
+	action.position = size / 2 + Vector2(-96, 22 if phase == "lost" else 54)
+	quit_button.position = size / 2 + Vector2(-96, 90)
 	roster.position = size / 2 + Vector2(-146, -60)
 	roster.size = Vector2(292, 100)
 	queue_redraw()
 
 
+func _quit_run() -> void:
+	set_process(false)
+	socket.close()
+	socket = WebSocketPeer.new()
+	phase = "title"
+	heading = "99 Days"
+	detail = ""
+	action.text = "Join"
+	quit_button.hide()
+	_layout()
+
+
 func _on_action() -> void:
+	if phase == "lost":
+		socket.send_text("restart")
+		return
 	if phase == "lobby":
 		socket.send_text("start")
 		return
@@ -85,6 +109,7 @@ func _process(_delta: float) -> void:
 			if retry_at < 0:
 				action.hide()
 				roster.hide()
+				quit_button.hide()
 				if clearing:
 					clearing.queue_free()
 					clearing = null
@@ -106,7 +131,7 @@ func _process(_delta: float) -> void:
 					if data.has("elapsedMs"):
 						start_ticks = Time.get_ticks_msec() - int(data.elapsedMs)
 						next_update = 0
-	if phase == "game":
+	if phase == "game" and health > 0:
 		var ticks := Time.get_ticks_msec()
 		if ticks >= next_update:
 			next_update = ticks + _update_cycle(ticks - start_ticks)
@@ -116,6 +141,7 @@ func _process(_delta: float) -> void:
 func _update_cycle(elapsed_ms: int) -> int:
 	var cycle_time := elapsed_ms % CYCLE_MS
 	var day := cycle_time < DAY_MS
+	is_night = not day
 	var remaining := (DAY_MS if day else CYCLE_MS) - cycle_time
 	var number := 1 + floori(float(elapsed_ms) / CYCLE_MS)
 	heading = ("Day %d" if day else "Night %d") % number
@@ -131,16 +157,34 @@ func _update_cycle(elapsed_ms: int) -> int:
 	return mini(50, until_tick) if remaining <= WARNING_MS else until_tick
 
 
-func _request_pickup(ground: Vector2) -> void:
+func _report_safety(ground: Vector2) -> void:
+	_send_position("position", ground)
+	queue_redraw()
+
+
+func _send_position(kind: String, ground: Vector2) -> void:
 	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
-		socket.send_text(JSON.stringify({"type": "pickup", "x": ground.x, "z": ground.y}))
+		socket.send_text(JSON.stringify({"type": kind, "x": ground.x, "z": ground.y}))
 
 
 func _show_session(data: Dictionary) -> void:
 	phase = data.phase
 	roster.visible = phase == "lobby"
-	action.visible = roster.visible and data.id == data.leader
-	if phase == "lobby":
+	quit_button.visible = phase == "lost"
+	action.visible = quit_button.visible or (roster.visible and data.id == data.leader)
+	health = 0 if phase == "lost" else int(data.get("health", 100))
+	if clearing and (phase != "game" or health == 0):
+		clearing.queue_free()
+		clearing = null
+	if phase == "lost":
+		heading = "Game over"
+		var days := int(data.daysSurvived)
+		detail = "You survived 1 day" if days == 1 else "You survived %d days" % days
+		action.text = "Restart"
+	elif phase == "game" and health == 0:
+		heading = "You died"
+		detail = "1 teammate still alive" if data.living == 1 else "%d teammates still alive" % data.living
+	elif phase == "lobby":
 		heading = "Lobby"
 		action.text = "Start"
 		detail = "" if action.visible else "Waiting for the leader to start…"
@@ -157,21 +201,28 @@ func _show_session(data: Dictionary) -> void:
 		if not clearing:
 			clearing = Clearing.new()
 			add_child(clearing)
-			clearing.pickup_requested.connect(_request_pickup)
+			clearing.pickup_requested.connect(func(pos): _send_position("pickup", pos))
+			clearing.safety_changed.connect(_report_safety)
 		if data.has("items"):
 			clearing.sync_items(data.items, data.pickupRadius)
 			clearing.controls.set_inventory(data.inventory)
 		clearing.set_fire_tier(int(data.get("fireTier", 1)))
-		var count: int = data.players.size()
+		var count := int(data.get("living", data.players.size()))
 		detail = "1 player at camp" if count == 1 else "%d players at camp" % count
-	queue_redraw()
+	_layout()
 
 
 func _draw() -> void:
-	if phase == "game":
+	if phase == "game" and health > 0:
 		draw_set_transform(Vector2(size.x / 2, 0))
 		_center_text(heading + "  ·  " + countdown, 30, 19, Color("fff1d6"))
 		_center_text("Fire tier %d  ·  %s" % [clearing.fire_tier if clearing else 1, detail], 51, 15, Color.WHITE)
+		draw_rect(Rect2(-82, 60, 164, 22), Color("10232b"))
+		var low := health <= 30
+		draw_rect(Rect2(-80, 62, 1.6 * health, 18), Color("c63c36" if low else "26765c"))
+		_center_text("%d / 100 HP" % health, 76, 14, Color.WHITE)
+		if clearing and clearing.exposed and is_night:
+			_center_text("Return to the fire!", 103, 17, Color("ffb456"))
 		return
 	var sky := Color("10232b")
 	draw_rect(Rect2(Vector2.ZERO, size), sky)
@@ -199,6 +250,10 @@ func _draw() -> void:
 					Vector2(x + width, base)
 				]), color)
 
+	if phase == "lost" or phase == "game":
+		_center_text(heading, -55, 46, Color("fff1d6"))
+		_center_text(detail, -13, 21, Color("b6e6d5"))
+		return
 	if phase == "lobby":
 		_center_text(heading, -87, 42, Color("fff1d6"))
 	else:

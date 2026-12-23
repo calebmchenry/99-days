@@ -20,4 +20,5 @@ test: web server/node_modules/.package-lock.json
 	"$(GODOT)" --headless --script server/controls_test.gd
 	"$(GODOT)" --headless --script server/fire_test.gd
 	"$(GODOT)" --headless --script server/inventory_test.gd
+	"$(GODOT)" --headless --script server/loss_test.gd
 	npm test --prefix server

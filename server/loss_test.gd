@@ -1,0 +1,48 @@
+extends SceneTree
+
+var failed := false
+
+
+func check(condition: bool, message: String) -> void:
+	if not condition:
+		printerr(message)
+		failed = true
+
+
+func _initialize() -> void:
+	await process_frame
+	var game := preload("res://main.tscn").instantiate()
+	root.add_child(game)
+	var session := {"phase": "game", "players": [1, 2], "living": 2, "health": 100}
+	game._show_session(session)
+	var world = game.clearing
+	world.set_physics_process(false)
+	var crossings := []
+	world.safety_changed.connect(func(pos): crossings.append(pos))
+	world.controls.movement = Vector2.DOWN
+	world._physics_process(0.2)
+	world._physics_process(0.2)
+	world.controls.movement = Vector2.UP
+	world._physics_process(0.4)
+	check(crossings == [Vector2(0, 6), Vector2(0, 5)], "Report only safe ring crossings")
+	session.health = 25
+	game._show_session(session)
+	check(game.health == 25 and game.clearing == world, "Damage should preserve the world")
+	session.health = 0
+	session.living = 1
+	game._show_session(session)
+	await process_frame
+	check(game.heading == "You died" and game.clearing == null, "Stop playing on death")
+	check(not game.action.visible and not game.quit_button.visible, "Wait for teammate")
+	game._show_session({"phase": "lost", "daysSurvived": 1})
+	check(game.detail == "You survived 1 day", "Count completed days")
+	check(game.action.visible and game.action.text == "Restart" and game.quit_button.visible, "Offer both actions")
+	session.health = 100
+	session.living = 2
+	game._show_session(session)
+	check(game.clearing != null and game.health == 100 and not game.quit_button.visible, "Restart")
+	game._show_session({"phase": "lost", "daysSurvived": 0})
+	check(game.detail == "You survived 0 days", "First night loss")
+	game.quit_button.pressed.emit()
+	check(game.phase == "title" and game.action.text == "Join" and not game.is_processing(), "Quit without retry")
+	quit(1 if failed else 0)

@@ -1,5 +1,7 @@
 extends Node3D
 
+signal safety_changed(ground: Vector2)
+
 signal pickup_requested(ground: Vector2)
 
 const METERS_PER_TIER := 30.0
@@ -13,6 +15,7 @@ var safe_ring := MultiMeshInstance3D.new()
 var fog := ShaderMaterial.new()
 var rings: Array[Node3D] = []
 var controls := preload("res://controls.gd").new()
+var exposed := false
 var player := Node3D.new()
 var camera := Camera3D.new()
 var sun := DirectionalLight3D.new()
@@ -101,6 +104,10 @@ func _physics_process(delta: float) -> void:
 	if height == 0:
 		vertical_speed = 0
 	player.position = Vector3(ground.x, height, ground.y)
+	var outside := ground.length() > safe_radius
+	if outside != exposed:
+		exposed = outside
+		safety_changed.emit(ground)
 	_follow()
 	_update_drops(ground, delta)
 

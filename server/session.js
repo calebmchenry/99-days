@@ -3,6 +3,19 @@ import { createReadStream } from 'node:fs';
 import { extname } from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
 
+const damagePerTick = 5;
+const daySeconds = 180;
+const nightSeconds = 90;
+const cycleSeconds = daySeconds + nightSeconds;
+const fireTier = 1;
+const safeRadius = 5 + fireTier - 1;
+
+// Count completed nighttime seconds even when a timer runs late.
+function nightTicks(seconds) {
+  return Math.floor(seconds / cycleSeconds) * nightSeconds
+    + Math.max(0, seconds % cycleSeconds - daySeconds);
+}
+
 const pickupRadius = 1.5;
 const drops = [
   ['wood', 1.2, 2.6], ['stone', 2.4, 4], ['wood', -2.7, 4.6],
@@ -49,24 +62,66 @@ export function createSession(tls, now = () => performance.now()) {
   let nextId = 1;
 
   let startedAt = null;
+  let daysSurvived = null;
+  let lastTick = 0;
   const owners = new Map();
 
-  function publish() {
+  function resetPlayer(peer) {
+    peer.health = 100;
+    peer.exposed = false;
+  }
+
+  function start() {
+    startedAt = now();
+    daysSurvived = null;
+    lastTick = 0;
+    owners.clear();
+    for (const peer of room.clients) resetPlayer(peer);
+    publish();
+  }
+
+  function damageTick() {
+    if (startedAt === null || daysSurvived !== null) return;
+    const seconds = Math.floor((now() - startedAt) / 1000);
+    const previous = nightTicks(lastTick);
+    const ticks = nightTicks(seconds) - previous;
+    lastTick = seconds;
+    if (!ticks) return;
+    let damage = 0;
+    for (const peer of room.clients) {
+      if (peer.exposed && peer.health > 0) {
+        const taken = Math.min(peer.health, ticks * damagePerTick);
+        peer.health -= taken;
+        damage = Math.max(damage, taken);
+      }
+    }
+    // If a delayed tick wipes the team, score the last lethal hit, even after sunrise.
+    if (damage) publish(Math.floor((previous + damage / damagePerTick - 1) / nightSeconds));
+  }
+
+  function publish(lossDays) {
     // The WebSocket server keeps clients in join order and removes closed peers.
     const players = [...room.clients].map(peer => peer.id);
-    if (!players.length) startedAt = null;
-    const phase = startedAt === null ? 'lobby' : 'game';
-    const elapsedMs = startedAt === null ? undefined : now() - startedAt;
-    const fireTier = phase === 'game' ? 1 : undefined;
+    const living = [...room.clients].filter(peer => peer.health > 0).length;
+    if (!players.length) {
+      startedAt = null;
+      daysSurvived = null;
+    } else if (!living && daysSurvived === null) {
+      daysSurvived = lossDays ?? Math.floor((now() - startedAt) / (cycleSeconds * 1000));
+    }
+    const phase = startedAt === null ? 'lobby' : daysSurvived === null ? 'game' : 'lost';
+    const elapsedMs = phase === 'game' ? now() - startedAt : undefined;
     const items = phase === 'game' ? drops.filter(item => !owners.has(item.id)) : undefined;
     for (const peer of room.clients) {
       if (peer.readyState === WebSocket.OPEN) {
         const inventory = items ? { wood: 0, stone: 0 } : undefined;
         for (const [id, owner] of owners) {
-          if (owner === peer) inventory[drops[id].kind]++;
+          if (inventory && owner === peer) inventory[drops[id].kind]++;
         }
         peer.send(JSON.stringify({
-          type: 'session', id: peer.id, phase, elapsedMs, fireTier, players, leader: players[0],
+          type: 'session', id: peer.id, phase, elapsedMs, players, leader: players[0],
+          ...(items && { fireTier, health: peer.health, living }),
+          ...(phase === 'lost' && { daysSurvived }),
           items, inventory, pickupRadius: items ? pickupRadius : undefined,
         }));
       }
@@ -75,6 +130,7 @@ export function createSession(tls, now = () => performance.now()) {
 
   room.on('connection', peer => {
     peer.id = nextId++;
+    resetPlayer(peer);
     peer.alive = true;
     peer.on('pong', () => { peer.alive = true; });
     peer.on('error', () => peer.terminate());
@@ -83,18 +139,28 @@ export function createSession(tls, now = () => performance.now()) {
       const message = data.toString();
       if (startedAt === null) {
         if (peer === room.clients.values().next().value && message === 'start') {
-          startedAt = now();
-          publish();
+          start();
         }
         return;
       }
 
+      if (daysSurvived !== null) {
+        if (message === 'restart') start();
+        return;
+      }
+      damageTick();
+      if (!peer.health) return;
+
       // Movement is local. Only accept a position, never a client-provided item or count.
       let request;
       try { request = JSON.parse(message); } catch { return; }
-      if (request?.type !== 'pickup') return;
+      if (request?.type !== 'pickup' && request?.type !== 'position') return;
       const { x, z } = request;
       if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+      if (request.type === 'position') {
+        peer.exposed = Math.hypot(x, z) > safeRadius;
+        return;
+      }
       const before = owners.size;
       for (const item of drops) {
         if (!owners.has(item.id) && Math.hypot(x - item.x, z - item.z) <= pickupRadius) {
@@ -121,12 +187,16 @@ export function createSession(tls, now = () => performance.now()) {
         peer.alive = false;
         peer.ping();
         // Resync browsers after backgrounding or device sleep.
-        if (startedAt !== null && peer.readyState === WebSocket.OPEN) {
+        if (startedAt !== null && daysSurvived === null && peer.readyState === WebSocket.OPEN) {
           peer.send(JSON.stringify({ type: 'clock', elapsedMs: now() - startedAt }));
         }
       }
     }
   }, 15000);
-  server.on('close', () => clearInterval(heartbeat));
+  const damageTimer = setInterval(damageTick, 250);
+  server.on('close', () => {
+    clearInterval(damageTimer);
+    clearInterval(heartbeat);
+  });
   return server;
 }
