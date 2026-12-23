@@ -1,0 +1,19 @@
+GODOT ?= $(if $(wildcard /Applications/Godot.app/Contents/MacOS/Godot),/Applications/Godot.app/Contents/MacOS/Godot,godot)
+
+.PHONY: play web serve test
+
+play: web serve
+
+web:
+	mkdir -p build/web
+	touch build/.gdignore
+	"$(GODOT)" --headless --export-release Web build/web/index.html
+
+server/node_modules/.package-lock.json: server/package.json server/package-lock.json
+	npm ci --prefix server
+
+serve: server/node_modules/.package-lock.json
+	node server/index.js
+
+test: web server/node_modules/.package-lock.json
+	npm test --prefix server

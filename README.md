@@ -1,0 +1,41 @@
+# 99 Days
+
+99 Days is a cooperative forest survival game inspired by *99 Nights in the Forest*. The goal is to survive 99 nights together, with responsive touch controls, predictable movement, and a shared world that stays in sync for everyone.
+
+## How a session should work
+
+1. One person starts a local server on a computer.
+2. Everyone connects to the same Wi-Fi. Players open the server's local address in a browser on an iPad or phone.
+3. Players join the same forest, gather supplies by day, and defend their camp at night.
+
+The plan is for the local server to serve the web game and run the shared session. Players should be able to join without installing an app or using an external game service.
+
+## What smooth play means
+
+- Players can move, look around, and interact using only touch, even on a small phone screen.
+- Walking past trees or over uneven ground feels predictable. Players shouldn't snag on scenery or snap back to an earlier position.
+- If two players grab the same item, only one gets it. Everyone sees the item disappear and agrees on the state of the camp and the time of day.
+- A player who briefly loses Wi-Fi can rejoin the session without restarting the night for everyone.
+
+## Run a Wi-Fi playtest
+
+Use standard Godot 4.6.2 with matching Web export templates, Node.js 22 or newer, npm, Make, and OpenSSL 3. On macOS the Makefile looks for Godot in /Applications. Elsewhere it uses `godot` on PATH. Set `GODOT=/path/to/godot` to override it.
+
+```sh
+make play
+```
+
+This exports the single-threaded Web build to `build/web`, installs server dependencies as needed, and starts one Node process for HTTPS and WebSockets. Use `PORT=9000 make play` to change the default port of 8080.
+
+1. Allow incoming connections on the laptop if prompted. Use a trusted network where devices can reach each other. The server listens on all IPv4 interfaces and anyone who can reach it can join.
+2. On each phone, open the printed **Network** URL for the laptop's Wi-Fi address. On the laptop you can use the **Laptop** URL.
+3. Godot requires a secure browser context. The server generates a self-signed development certificate under `build/tls`. Expect a certificate warning on first visit. Only proceed for your own verified laptop address. Devices that block exceptions need a trusted certificate.
+4. Check for distinct player numbers and **2 players at camp** on both screens. Close one tab and the other count should drop to one. A disconnected browser retries automatically and gets a new player number.
+
+Stop the server with Ctrl+C. Use `make web` to rebuild while serving, then reload the browsers. Use `make serve` to serve an existing build or `make test` to export and test asset delivery and two-client presence.
+
+This prototype tracks connected browsers in one in-memory session at `/session`. Gameplay, touch controls, and persistent player identity are still to come.
+
+## First playable milestone
+
+Test one full day and night with two people on the same Wi-Fi, one on an iPad and one on a phone. Both players should be able to join from a browser, collect wood, feed the same campfire, and see the sun rise together.
