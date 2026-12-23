@@ -40,10 +40,15 @@ export function createSession(tls) {
   });
   let nextId = 1;
 
+  let phase = 'lobby';
+
   function publish() {
+    // The WebSocket server keeps clients in join order and removes closed peers.
+    const players = [...room.clients].map(peer => peer.id);
+    if (!players.length) phase = 'lobby';
     for (const peer of room.clients) {
       if (peer.readyState === WebSocket.OPEN) {
-        peer.send(JSON.stringify({ type: 'presence', id: peer.id, players: room.clients.size }));
+        peer.send(JSON.stringify({ type: 'session', id: peer.id, phase, players, leader: players[0] }));
       }
     }
   }
@@ -53,6 +58,13 @@ export function createSession(tls) {
     peer.alive = true;
     peer.on('pong', () => { peer.alive = true; });
     peer.on('error', () => peer.terminate());
+    peer.on('message', (data, binary) => {
+      if (binary || phase !== 'lobby' || peer !== room.clients.values().next().value) return;
+      if (data.toString() === 'start') {
+        phase = 'game';
+        publish();
+      }
+    });
     peer.on('close', publish);
     publish();
   });

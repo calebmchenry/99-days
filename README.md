@@ -30,11 +30,14 @@ This exports the single-threaded Web build to `build/web`, installs server depen
 1. Allow incoming connections on the laptop if prompted. Use a trusted network where devices can reach each other. The server listens on all IPv4 interfaces and anyone who can reach it can join.
 2. On each phone, open the printed **Network** URL for the laptop's Wi-Fi address. On the laptop you can use the **Laptop** URL.
 3. Godot requires a secure browser context. The server generates a self-signed development certificate under `build/tls`. Expect a certificate warning on first visit. Only proceed for your own verified laptop address. Devices that block exceptions need a trusted certificate.
-4. Check for distinct player numbers and **2 players at camp** on both screens. Close one tab and the other count should drop to one. A disconnected browser retries automatically and gets a new player number.
+4. Tap **Join** on one device. That player becomes the lobby leader. Tap **Join** on the other device and check that both screens list both players. Only the leader should see **Start**.
+5. Tap **Start** and check that both devices show **Day 1** with two players at camp. This screen is a placeholder for gameplay.
 
-Stop the server with Ctrl+C. Use `make web` to rebuild while serving, then reload the browsers. Use `make serve` to serve an existing build or `make test` to export and test asset delivery and two-client presence.
+If the leader leaves before starting, the next player becomes leader. Late arrivals enter an active game immediately. A disconnected browser retries automatically with a new player number. Close all joined tabs to reset the session.
 
-This prototype tracks connected browsers in one in-memory session at `/session`. Gameplay, touch controls, and persistent player identity are still to come.
+Stop the server with Ctrl+C. Use `make web` to rebuild while serving, then reload the browsers. Use `make serve` to serve an existing build or `make test` to export and test asset delivery and the multiplayer lobby.
+
+This prototype tracks joined players in one in-memory session at `/session`. Gameplay, touch controls, and persistent player identity are still to come.
 
 ## First playable milestone
 

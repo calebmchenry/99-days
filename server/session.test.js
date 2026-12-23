@@ -6,7 +6,7 @@ import WebSocket from 'ws';
 import { createSession } from './session.js';
 import { developmentTLS } from './tls.js';
 
-test('one HTTPS port serves the Web export and tracks joins and departures', { timeout: 5000 }, async t => {
+test('one HTTPS port serves the Web export and runs a leader-controlled lobby', { timeout: 5000 }, async t => {
   const tls = developmentTLS([]);
   const server = createSession(tls);
   server.listen(0, '127.0.0.1');
@@ -35,14 +35,32 @@ test('one HTTPS port serves the Web export and tracks joins and departures', { t
     peers.push(peer);
     return peer;
   }
-  async function presence(peer, id, players) {
+  async function session(peer, id, players, phase = 'lobby') {
     const [data] = await once(peer, 'message');
-    assert.deepEqual(JSON.parse(data), { type: 'presence', id, players });
+    assert.deepEqual(JSON.parse(data), { type: 'session', id, phase, players, leader: players[0] });
   }
+
   const first = join();
-  await presence(first, 1, 1);
+  await session(first, 1, [1]);
   const second = join();
-  await Promise.all([presence(first, 1, 2), presence(second, 2, 2)]);
-  second.close();
-  await presence(first, 1, 1);
+  await Promise.all([session(first, 1, [1, 2]), session(second, 2, [1, 2])]);
+
+  // A pong confirms the server processed the preceding command.
+  second.send('start');
+  second.ping();
+  await once(second, 'pong');
+  const third = join();
+  await Promise.all([first, second, third].map((peer, i) => session(peer, i + 1, [1, 2, 3])));
+  first.close();
+  await Promise.all([session(second, 2, [2, 3]), session(third, 3, [2, 3])]);
+
+  second.send('start');
+  await Promise.all([session(second, 2, [2, 3], 'game'), session(third, 3, [2, 3], 'game')]);
+  const late = join();
+  await session(late, 4, [2, 3, 4], 'game');
+  await Promise.all([second, third, late].map(peer => {
+    peer.close();
+    return once(peer, 'close');
+  }));
+  await session(join(), 5, [5]);
 });
