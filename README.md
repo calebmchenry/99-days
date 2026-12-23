@@ -61,9 +61,24 @@ Trees drop 1–3 logs each on Day 1. At sunrise, a tree drops another 1–3 only
 
 ## Gathering supplies
 
-Walk within 1.5 meters of floating wood or stone to collect it automatically. The eight inventory slots start empty. Each new resource fills the next slot, and repeat pickups stack there. The server checks the reported ground position and awards each item once. Leaving returns carried items to their last pickup spots. Reconnecting starts you with empty slots. Items cannot be spent yet.
+Walk within 1.5 meters of floating wood or stone to collect it automatically. The eight inventory slots start empty. Each new resource fills the next slot, and repeat pickups stack there. The server checks the reported ground position and awards each item once. Leaving returns carried items to their last pickup spots. Reconnecting starts you with empty slots.
 
-The campfire sits at the center of a flat clearing. A dotted circle marks the safe area at 10 meters from the fire, growing by 1 meter per tier. Fog hides the terrain beyond the fire’s reach and stops players even when jumping. Sessions start at tier 1. Upgrading is still unimplemented. To preview a larger clearing, change the game tier in `server/session.js` and restart the server. The prototype radii in `clearing.gd` are 30, 60, and 90 meters.
+## Workbench
+
+Walk within 3 meters of the table beside spawn and tap **Workbench**. Scroll to see all six recipes. Tap a highlighted recipe to spend your own materials. Each build applies to the whole camp until restart, including anyone who joins later. The clock keeps running while the shop is open.
+
+| Tier | Build | Wood | Stone | Effect |
+| --- | --- | ---: | ---: | --- |
+| 1 | Map | 1 | 0 | Shows you in green, fire in orange, logs in gold and stones in blue. |
+| 1 | Axe | 2 | 1 | Doubles wood pickup range to 3 meters. |
+| 1 | Upgrade to tier 2 | 3 | 1 | Unlocks the bed, pickaxe and shovel. |
+| 2 | Bed | 4 | 0 | Restores up to 25 HP at sunrise for each survivor inside the safe circle. |
+| 2 | Pickaxe | 2 | 1 | Doubles stone pickup range to 3 meters. |
+| 2 | Shovel | 1 | 1 | Adds a stone beside the bench each sunrise if fewer than five are on the ground. |
+
+## Campfire
+
+The campfire sits at the center of a flat clearing. A dotted circle marks the safe area at 10 meters from the fire, growing by 1 meter per tier. Fog hides the terrain beyond the fire’s reach and stops players even when jumping. Sessions start at tier 1. Campfire upgrades are still unimplemented. To preview a larger clearing, change the game tier in `server/session.js` and restart the server. The prototype radii in `clearing.gd` are 30, 60, and 90 meters.
 
 Each browser controls its own pill locally. The server tracks the lobby, player health, remaining pickups, and clock. Other players’ positions are not yet synchronized.
 

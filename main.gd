@@ -176,6 +176,12 @@ func _drop_item(kind: String) -> void:
 	socket.send_text(JSON.stringify({"type": "drop", "kind": kind, "x": ground.x, "z": ground.y}))
 
 
+func _craft(id: String) -> void:
+	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		var pos := clearing.player.position
+		socket.send_text(JSON.stringify({"type": "craft", "id": id, "x": pos.x, "z": pos.z}))
+
+
 func _show_session(data: Dictionary) -> void:
 	phase = data.phase
 	roster.visible = phase == "lobby"
@@ -214,6 +220,9 @@ func _show_session(data: Dictionary) -> void:
 			clearing.pickup_requested.connect(func(pos): _send_position("pickup", pos))
 			clearing.safety_changed.connect(_report_safety)
 			clearing.controls.drop_requested.connect(_drop_item)
+			clearing.shop.craft.connect(_craft)
+		if data.has("workbench"):
+			clearing.sync_workbench(data)
 		if data.has("items"):
 			clearing.sync_items(data.items, data.pickupRadius)
 			clearing.controls.set_inventory(data.inventory)

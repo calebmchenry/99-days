@@ -15,6 +15,10 @@ var safe_ring := MultiMeshInstance3D.new()
 var fog := ShaderMaterial.new()
 var rings: Array[Node3D] = []
 var controls := preload("res://controls.gd").new()
+var shop := preload("res://workbench.gd").new()
+var bench: Node3D
+var bed: Node3D
+var reach := {}
 var exposed := false
 var player := Node3D.new()
 var camera := Camera3D.new()
@@ -32,6 +36,8 @@ var pickup_delay := 0.0
 
 func _ready() -> void:
 	add_child(controls)
+	add_child(shop)
+	shop.shopping.connect(controls.set_shopping)
 	controls.orbit.connect(_orbit)
 	controls.zoom.connect(_zoom)
 	controls.jump.connect(_jump)
@@ -99,6 +105,8 @@ func _physics_process(delta: float) -> void:
 	var move := controls.movement
 	if move == Vector2.ZERO:
 		move = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+	if shop.panel.visible:
+		move = Vector2.ZERO
 	var ground := Vector2(player.position.x, player.position.z)
 	ground = (ground + move.rotated(-yaw) * 5 * delta).limit_length(reveal_radius - PLAYER_RADIUS)
 	for tree in trees:
@@ -116,6 +124,7 @@ func _physics_process(delta: float) -> void:
 		exposed = outside
 		safety_changed.emit(ground)
 	_follow()
+	shop.track(ground, yaw, reveal_radius)
 	_update_drops(ground, delta)
 
 
@@ -126,6 +135,7 @@ func sync_items(items: Array, radius: float) -> void:
 		var id := int(item.id)
 		if not drops.has(id):
 			var drop := _make_drop(item.kind)
+			drop.set_meta("kind", item.kind)
 			add_child(drop)
 			drop.position = Vector3(item.x, 0.55, item.z)
 			drops[id] = drop
@@ -163,7 +173,7 @@ func _update_drops(ground: Vector2, delta: float) -> void:
 		drop.position.y = 0.56 + sin(time * 3 + id) * 0.1
 		drop.rotation.y = time * 1.6 + id
 		var pos := Vector2(drop.position.x, drop.position.z)
-		if pickup_delay <= 0 and ground.distance_to(pos) <= pickup_radius:
+		if pickup_delay <= 0 and ground.distance_to(pos) <= reach.get(drop.get_meta("kind"), pickup_radius):
 			# One request covers the entire radius. Wait for the shared snapshot.
 			pickup_delay = 0.25
 			pickup_requested.emit(ground)
@@ -310,3 +320,39 @@ func _scatter(ring: Node3D, rng: RandomNumberGenerator, inner: float, outer: flo
 			tips.append(Color("99bb58") if i % 4 else Color("41834e"))
 	_batch(ring, _cylinder(1, 1, 0.018), patches, grass)
 	_batch(ring, _cylinder(0, 1, 1, 4), blades, tips)
+
+
+func _box(parent: Node3D, dimensions: Vector3, pos: Vector3, color: String) -> void:
+	var box := BoxMesh.new()
+	box.size = dimensions
+	_mesh(parent, box, pos, Color(color))
+
+
+func sync_workbench(data: Dictionary) -> void:
+	reach = data.reach
+	shop.sync(data.workbench, data.inventory, data.items)
+	if not bench:
+		bench = Node3D.new()
+		add_child(bench)
+		bench.position = Vector3(shop.origin.x, 0, shop.origin.y)
+		for x in [-0.8, 0.8]:
+			for z in [-0.35, 0.35]:
+				_box(bench, Vector3(0.16, 1, 0.16), Vector3(x, 0.5, z), "773d24")
+		for z in [-0.36, 0, 0.36]:
+			_box(bench, Vector3(2, 0.16, 0.34), Vector3(0, 1, z), "cd813e")
+		_box(bench, Vector3(1.8, 0.14, 0.8), Vector3(0, 0.28, 0), "98552e")
+		_box(bench, Vector3(0.7, 0.02, 0.6), Vector3(-0.4, 1.09, 0), "ffedbf")
+		_box(bench, Vector3(0.1, 0.1, 0.7), Vector3(0.5, 1.15, 0), "773d24")
+		_box(bench, Vector3(0.42, 0.18, 0.17), Vector3(0.5, 1.18, -0.3), "768ba7")
+		var sign := Label3D.new()
+		sign.text = "Workbench"
+		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sign.position.y = 1.7
+		bench.add_child(sign)
+	if "bed" in data.workbench.built and not bed:
+		bed = Node3D.new()
+		add_child(bed)
+		bed.position = Vector3(3, 0, 1)
+		_box(bed, Vector3(1.3, 0.32, 2.2), Vector3.UP * 0.16, "773d24")
+		_box(bed, Vector3(1.2, 0.23, 2.1), Vector3.UP * 0.43, "309a90")
+		_box(bed, Vector3(1, 0.15, 0.46), Vector3(0, 0.6, -0.72), "fff1d6")

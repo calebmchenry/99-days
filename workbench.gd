@@ -1,0 +1,155 @@
+extends Control
+
+signal craft(id: String)
+signal shopping(active: bool)
+
+const DETAILS := {
+	"map": "Show supplies on a minimap",
+	"axe": "Collect wood within 3 m",
+	"upgrade": "Unlock bed, pickaxe and shovel",
+	"bed": "Heal 25 HP in camp at dawn",
+	"pickaxe": "Collect stone within 3 m",
+	"shovel": "Replenish 1 stone at dawn",
+}
+
+var prompt: Button
+var panel := PanelContainer.new()
+var title := Label.new()
+var supplies := Label.new()
+var rows := VBoxContainer.new()
+var buttons := {}
+var origin := Vector2.ZERO
+var radius := 0.0
+var mapped := false
+var markers := []
+var player := Vector2.ZERO
+var facing := 0.0
+var map_radius := 30.0
+
+
+func _style(color: String) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(color)
+	style.set_corner_radius_all(10)
+	style.set_content_margin_all(8)
+	return style
+
+
+func _button(caption: String) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.focus_mode = FOCUS_NONE
+	button.custom_minimum_size.y = 44
+	button.add_theme_stylebox_override("normal", _style("ffb456"))
+	button.add_theme_stylebox_override("hover", _style("ffce78"))
+	button.add_theme_stylebox_override("pressed", _style("ed9440"))
+	button.add_theme_stylebox_override("disabled", _style("203b42"))
+	for state in ["font_color", "font_hover_color", "font_pressed_color"]:
+		button.add_theme_color_override(state, Color("10232b"))
+	button.add_theme_color_override("font_disabled_color", Color("c1d6d3"))
+	return button
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	mouse_filter = MOUSE_FILTER_IGNORE
+	prompt = _button("Workbench")
+	add_child(prompt)
+	prompt.hide()
+	prompt.pressed.connect(_toggle.bind(true))
+	add_child(panel)
+	panel.hide()
+	panel.add_theme_stylebox_override("panel", _style("10232b"))
+	var column := VBoxContainer.new()
+	panel.add_child(column)
+	var header := HBoxContainer.new()
+	column.add_child(header)
+	title.size_flags_horizontal = SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 20)
+	header.add_child(title)
+	var close := _button(" Close ")
+	header.add_child(close)
+	close.pressed.connect(_toggle.bind(false))
+	column.add_child(supplies)
+	supplies.add_theme_color_override("font_color", Color("b6e6d5"))
+	var scroll := ScrollContainer.new()
+	column.add_child(scroll)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	rows.size_flags_horizontal = SIZE_EXPAND_FILL
+	scroll.add_child(rows)
+	resized.connect(_layout)
+	_layout()
+
+
+func _layout() -> void:
+	prompt.size = Vector2(154, 44)
+	prompt.position = Vector2((size.x - prompt.size.x) / 2, 68)
+	panel.size = Vector2(420, 506).min(size - Vector2(16, 16))
+	panel.position = (size - panel.size) / 2
+	queue_redraw()
+
+
+func _toggle(active: bool) -> void:
+	panel.visible = active
+	prompt.visible = not active
+	shopping.emit(active)
+	queue_redraw()
+
+
+func sync(bench: Dictionary, inventory: Dictionary, items: Array) -> void:
+	origin = Vector2(bench.x, bench.z)
+	radius = bench.radius
+	mapped = "map" in bench.built
+	markers = items
+	title.text = "Workbench  ·  Tier %d" % bench.tier
+	supplies.text = "You have %d wood and %d stone  ·  Builds for all" % [inventory.wood, inventory.stone]
+	supplies.add_theme_font_size_override("font_size", 14)
+	for recipe in bench.recipes:
+		var id: String = recipe.id
+		if not buttons.has(id):
+			var button := _button("")
+			button.add_theme_font_size_override("font_size", 15)
+			button.custom_minimum_size.y = 60
+			button.pressed.connect(craft.emit.bind(id))
+			rows.add_child(button)
+			buttons[id] = button
+		var row: Button = buttons[id]
+		var owned: bool = id in bench.built
+		var locked: bool = bench.tier < recipe.tier
+		var affordable: bool = inventory.wood >= recipe.wood and inventory.stone >= recipe.stone
+		row.disabled = owned or locked or not affordable
+		var label := "Upgrade to tier 2" if id == "upgrade" else id.capitalize()
+		var cost := "%d wood" % recipe.wood
+		if recipe.stone:
+			cost += " + %d stone" % recipe.stone
+		if owned:
+			cost = "Built"
+		elif locked:
+			cost = "Tier %d" % recipe.tier
+		row.text = "%s   ·   %s\n%s" % [label, cost, DETAILS[id]]
+	queue_redraw()
+
+
+func track(ground: Vector2, yaw: float, extent: float) -> void:
+	prompt.visible = not panel.visible and radius > 0 and ground.distance_to(origin) <= radius
+	if mapped and (player != ground or facing != yaw or map_radius != extent):
+		player = ground
+		facing = yaw
+		map_radius = extent
+		queue_redraw()
+
+
+func _draw() -> void:
+	if panel.visible:
+		draw_rect(Rect2(Vector2.ZERO, size), Color("051218aa"))
+	elif mapped:
+		draw_set_transform(Vector2(60, 116), facing)
+		draw_circle(Vector2.ZERO, 49, Color("10232beb"))
+		draw_arc(Vector2.ZERO, 49, 0, TAU, 64, Color("b6e6d5"), 2, true)
+		var scale_factor := 46.0 / map_radius
+		for item in markers:
+			var tint := Color("ffce78") if item.kind == "wood" else Color("bbcdeb")
+			draw_circle(Vector2(item.x, item.z) * scale_factor, 2, tint)
+		draw_circle(Vector2.ZERO, 4, Color("ff702e"))
+		draw_circle(player * scale_factor, 3.5, Color("52ffbf"))

@@ -47,6 +47,8 @@ test('one HTTPS port serves the Web export and runs a leader-controlled lobby', 
       expected.living = players.length;
       expected.inventory = { wood: 0, stone: 0 };
       expected.pickupRadius = 1.5;
+      expected.reach = { wood: 1.5, stone: 1.5 };
+      expected.workbench = { x: -2, z: 3.5, radius: 3, tier: 1, built: [], recipes: actual.workbench.recipes };
       expected.trees = actual.trees;
       assert.equal(actual.trees.length, 18);
       expected.items = actual.items;
@@ -256,4 +258,75 @@ test('night damage, team loss and a fresh shared restart', { timeout: 5000 }, as
   await position(second, 11);
   now += 280000;
   assert.equal((await snapshot(second)).daysSurvived, 0);
+});
+
+test('workbench spends private materials once and shares builds across camp', { timeout: 5000 }, async t => {
+  const tls = developmentTLS([]);
+  let now = 0;
+  const server = createSession(tls, () => now);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  function join() {
+    const peer = new WebSocket('wss://127.0.0.1:' + server.address().port + '/session', { ca: tls.cert });
+    t.after(() => peer.terminate());
+    return peer;
+  }
+  async function snapshot(peer) {
+    const [data] = await once(peer, 'message');
+    return JSON.parse(data);
+  }
+  const buyer = join();
+  await snapshot(buyer);
+  const friend = join();
+  const pair = () => Promise.all([snapshot(buyer), snapshot(friend)]);
+  await pair();
+  buyer.send('start');
+  let [state] = await pair();
+  const craft = (id, x = -2) => JSON.stringify({ type: 'craft', id, x, z: 3.5 });
+  buyer.send(craft('map'));
+  const pickup = item => JSON.stringify({ type: 'pickup', x: item.x, z: item.z });
+  while (state.inventory.wood < 13 || state.inventory.stone < 4) {
+    const kind = state.inventory.wood < 13 ? 'wood' : 'stone';
+    buyer.send(pickup(state.items.find(item => item.kind === kind)));
+    [state] = await pair();
+  }
+  buyer.send(craft('bed'));
+  buyer.send(craft('map', 12));
+  buyer.send(craft('invalid'));
+  friend.send(craft('upgrade'));
+  friend.ping();
+  await once(friend, 'pong');
+  const built = [];
+  for (const id of ['map', 'axe', 'upgrade', 'bed', 'pickaxe', 'shovel']) {
+    const recipe = state.workbench.recipes.find(entry => entry.id === id);
+    const before = state.inventory;
+    buyer.send(craft(id));
+    const [next, observer] = await pair();
+    built.push(id);
+    assert.deepEqual(next.workbench.built, built);
+    assert.deepEqual(observer.workbench, next.workbench);
+    assert.equal(next.workbench.tier, built.includes('upgrade') ? 2 : 1);
+    assert.deepEqual(next.inventory, { wood: before.wood - recipe.wood, stone: before.stone - recipe.stone });
+    assert.deepEqual(observer.inventory, { wood: 0, stone: 0 });
+    buyer.send(craft(id));
+    state = next;
+  }
+  assert.deepEqual(state.reach, { wood: 3, stone: 3 });
+  const late = join();
+  const [, joined] = await Promise.all([pair(), snapshot(late)]);
+  assert.deepEqual(joined.workbench, state.workbench);
+  buyer.send(JSON.stringify({ type: 'position', x: 11, z: 0 }));
+  buyer.ping();
+  await once(buyer, 'pong');
+  now = 186000;
+  buyer.send(JSON.stringify({ type: 'position', x: 0, z: 0 }));
+  assert.equal((await snapshot(buyer)).health, 70);
+  buyer.ping();
+  await once(buyer, 'pong');
+  now = 270000;
+  buyer.send('{}');
+  const morning = await snapshot(buyer);
+  assert.equal(morning.health, 95);
+  assert.equal(morning.items.filter(item => item.kind === 'stone').length, 2);
 });

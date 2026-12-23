@@ -79,6 +79,12 @@ func _reset() -> void:
 	_cancel_drop()
 
 
+func set_shopping(active: bool) -> void:
+	_reset()
+	set_process_input(not active)
+	visible = not active
+
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		_touch(event.index, event.position, event.pressed and not event.canceled)

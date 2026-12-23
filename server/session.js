@@ -18,6 +18,15 @@ function nightTicks(seconds) {
 }
 
 const pickupRadius = 1.5;
+const bench = { x: -2, z: 3.5, radius: 3 };
+const recipes = [
+  { id: 'map', tier: 1, wood: 1, stone: 0 },
+  { id: 'axe', tier: 1, wood: 2, stone: 1 },
+  { id: 'upgrade', tier: 1, wood: 3, stone: 1 },
+  { id: 'bed', tier: 2, wood: 4, stone: 0 },
+  { id: 'pickaxe', tier: 2, wood: 2, stone: 1 },
+  { id: 'shovel', tier: 2, wood: 1, stone: 1 },
+];
 const stones = [
   [2.4, 4], [-4, 0], [3, -3], [5, -5], [-5, 5],
 ].map(([x, z], id) => ({ id, kind: 'stone', x, z }));
@@ -64,6 +73,13 @@ export function createSession(tls, now = () => performance.now()) {
   let lastTick = 0;
   let trees = [];
   let drops = [];
+  const built = new Set();
+  const tier = () => built.has('upgrade') ? 2 : 1;
+  function reach(kind) {
+    return built.has(kind === 'wood' ? 'axe' : 'pickaxe') ? 3 : pickupRadius;
+  }
+
+  // A null owner marks a spent drop, keeping IDs stable across harvests.
   const owners = new Map();
   const pickupLocks = new Map();
 
@@ -76,12 +92,32 @@ export function createSession(tls, now = () => performance.now()) {
     startedAt = now();
     daysSurvived = null;
     lastTick = 0;
+    built.clear();
     owners.clear();
     pickupLocks.clear();
     trees = generateTrees(fireTier);
     drops = [...stones];
     dropWood(trees, drops, owners);
     for (const peer of room.clients) resetPlayer(peer);
+    publish();
+  }
+
+  function craft(peer, id, x, z) {
+    const recipe = recipes.find(entry => entry.id === id);
+    if (!recipe || recipe.tier > tier() || built.has(id)) return;
+    if (Math.hypot(x - bench.x, z - bench.z) > bench.radius) return;
+    const payment = [];
+    const needed = { wood: recipe.wood, stone: recipe.stone };
+    for (const [item, owner] of owners) {
+      const kind = drops[item].kind;
+      if (owner === peer && needed[kind] > 0) {
+        payment.push(item);
+        needed[kind]--;
+      }
+    }
+    if (needed.wood || needed.stone) return;
+    for (const item of payment) owners.set(item, null);
+    built.add(id);
     publish();
   }
 
@@ -102,9 +138,22 @@ export function createSession(tls, now = () => performance.now()) {
       }
     }
     const before = drops.length;
-    if (sunrise) dropWood(trees, drops, owners);
+    if (sunrise) {
+      dropWood(trees, drops, owners);
+      if (built.has('bed')) {
+        for (const peer of room.clients) {
+          if (peer.health > 0 && !peer.exposed) peer.health = Math.min(100, peer.health + 25);
+        }
+      }
+      const looseStones = drops.filter(item => item.kind === 'stone' && !owners.has(item.id));
+      if (built.has('shovel') && looseStones.length < stones.length) {
+        drops.push({ id: drops.length, kind: 'stone', x: bench.x, z: bench.z - 1 });
+      }
+    }
     // If a delayed tick wipes the team, score the last lethal hit, even after sunrise.
-    if (damage || drops.length !== before) publish(Math.floor((previous + damage / damagePerTick - 1) / nightSeconds));
+    if (damage || drops.length !== before || (sunrise && built.has('bed'))) {
+      publish(Math.floor((previous + damage / damagePerTick - 1) / nightSeconds));
+    }
   }
 
   function publish(lossDays) {
@@ -128,7 +177,11 @@ export function createSession(tls, now = () => performance.now()) {
         }
         peer.send(JSON.stringify({
           type: 'session', id: peer.id, phase, elapsedMs, players, leader: players[0],
-          ...(items && { trees, fireTier, health: peer.health, living }),
+          ...(items && {
+            trees, fireTier, health: peer.health, living,
+            workbench: { ...bench, recipes, tier: tier(), built: [...built] },
+            reach: { wood: reach('wood'), stone: reach('stone') },
+          }),
           ...(phase === 'lost' && { daysSurvived }),
           items, inventory, pickupRadius: items ? pickupRadius : undefined,
         }));
@@ -160,9 +213,10 @@ export function createSession(tls, now = () => performance.now()) {
       // Positions come from local movement. Ownership and stack counts stay on the server.
       let request;
       try { request = JSON.parse(message); } catch { return; }
-      if (!['pickup', 'position', 'drop'].includes(request?.type)) return;
+      if (!['pickup', 'position', 'drop', 'craft'].includes(request?.type)) return;
       const { x, z } = request;
       if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+      if (request.type === 'craft') return craft(peer, request.id, x, z);
       if (request.type === 'position') {
         peer.exposed = Math.hypot(x, z) > safeRadius;
         return;
@@ -182,7 +236,7 @@ export function createSession(tls, now = () => performance.now()) {
       }
       const before = owners.size;
       for (const item of drops) {
-        if (!owners.has(item.id) && Math.hypot(x - item.x, z - item.z) <= pickupRadius) {
+        if (!owners.has(item.id) && Math.hypot(x - item.x, z - item.z) <= reach(item.kind)) {
           const lock = pickupLocks.get(item.id);
           if (lock?.player === peer.id && now() < lock.until) continue;
           pickupLocks.delete(item.id);
