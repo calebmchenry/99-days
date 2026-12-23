@@ -5,13 +5,13 @@ func _initialize() -> void:
 	var game := preload("res://main.tscn").instantiate()
 	root.add_child(game)
 	game._show_session({"phase": "lobby", "players": [1, 2], "id": 2, "leader": 1})
-	if game.density.visible:
-		printerr("Only the leader can choose tree density")
+	if game.action.visible:
+		printerr("Only the leader can start the game")
 		quit(1)
 		return
 	game._show_session({"phase": "lobby", "players": [1], "id": 1, "leader": 1})
-	if not game.density.visible or game.density.get_selected_metadata() != "normal":
-		printerr("Leader should see the normal preset by default")
+	if not game.action.visible or game.action.text != "Start":
+		printerr("Leader should see Start")
 		quit(1)
 		return
 	var session := JSON.parse_string('{"phase":"game","players":[1],"pickupRadius":1.5,"trees":[{"x":0,"z":-12}],
@@ -20,8 +20,8 @@ func _initialize() -> void:
 	game._show_session(session)
 	var world = game.clearing
 	world.set_physics_process(false)
-	if game.density.visible or world.trees != session.trees:
-		printerr("The game should use the shared tree positions and hide the lobby selector")
+	if world.trees != session.trees:
+		printerr("The game should use the shared tree positions")
 		quit(1)
 		return
 	var requests := []

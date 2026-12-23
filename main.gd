@@ -19,7 +19,6 @@ var heading := "99 Days"
 var detail := ""
 var action := Button.new()
 var quit_button: Button
-var density := OptionButton.new()
 var health := 100
 var roster := ScrollContainer.new()
 var names := Label.new()
@@ -50,15 +49,6 @@ func _ready() -> void:
 	quit_button.pressed.connect(_quit_run)
 	action.pressed.connect(_on_action)
 
-	add_child(density)
-	density.hide()
-	density.custom_minimum_size = Vector2(192, 48)
-	density.add_theme_font_size_override("font_size", 19)
-	for preset in ["Sparse", "Normal", "Dense"]:
-		density.add_item("Trees · " + preset)
-		density.set_item_metadata(density.item_count - 1, preset.to_lower())
-	density.select(1)
-
 	add_child(roster)
 	roster.hide()
 	roster.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -73,9 +63,6 @@ func _ready() -> void:
 
 func _layout() -> void:
 	action.position = size / 2 + Vector2(-96, 22 if phase == "lost" else 54)
-	density.position = size / 2 + Vector2(-96, 54)
-	if density.visible:
-		action.position.y += 62
 	quit_button.position = size / 2 + Vector2(-96, 90)
 	roster.position = size / 2 + Vector2(-146, -60)
 	roster.size = Vector2(292, 100)
@@ -99,7 +86,7 @@ func _on_action() -> void:
 		socket.send_text("restart")
 		return
 	if phase == "lobby":
-		socket.send_text("start:" + str(density.get_selected_metadata()))
+		socket.send_text("start")
 		return
 	if not OS.has_feature("web"):
 		detail = "Run make play and join in a browser"
@@ -122,7 +109,6 @@ func _process(_delta: float) -> void:
 			if retry_at < 0:
 				action.hide()
 				roster.hide()
-				density.hide()
 				quit_button.hide()
 				if clearing:
 					clearing.queue_free()
@@ -195,7 +181,6 @@ func _show_session(data: Dictionary) -> void:
 	roster.visible = phase == "lobby"
 	quit_button.visible = phase == "lost"
 	action.visible = quit_button.visible or (roster.visible and data.id == data.leader)
-	density.visible = roster.visible and action.visible
 	health = 0 if phase == "lost" else int(data.get("health", 100))
 	if clearing and (phase != "game" or health == 0):
 		clearing.queue_free()

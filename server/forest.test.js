@@ -2,18 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateTrees, dropWood } from './forest.js';
 
-test('density presets preserve spacing and room for logs', () => {
-  for (const [preset, count] of [['sparse', 6], ['normal', 12], ['dense', 18]]) {
-    let seed = 99;
-    const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-    for (let run = 0; run < 20; run++) {
-      const trees = generateTrees(1, preset, random);
-      assert.equal(trees.length, count);
-      for (const [i, { x, z }] of trees.entries()) {
-        assert.ok(Math.hypot(x, z) >= 10 && Math.hypot(x, z) <= 28);
-        for (const tree of trees.slice(0, i)) {
-          assert.ok(Math.hypot(x - tree.x, z - tree.z) >= 10);
-        }
+test('starting forests always fit 18 trees with spacing and room for logs', () => {
+  let seed = 99;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const forests = Array.from({ length: 20 }, () => generateTrees(1, random));
+  forests.push(generateTrees(1, () => 0)); // Force the fallback layout.
+  for (const trees of forests) {
+    assert.equal(trees.length, 18);
+    for (const [i, { x, z }] of trees.entries()) {
+      assert.ok(Math.hypot(x, z) >= 10 && Math.hypot(x, z) <= 28);
+      for (const tree of trees.slice(0, i)) {
+        assert.ok(Math.hypot(x - tree.x, z - tree.z) >= 10);
       }
     }
   }

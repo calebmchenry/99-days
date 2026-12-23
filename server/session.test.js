@@ -48,7 +48,7 @@ test('one HTTPS port serves the Web export and runs a leader-controlled lobby', 
       expected.inventory = { wood: 0, stone: 0 };
       expected.pickupRadius = 1.5;
       expected.trees = actual.trees;
-      assert.equal(actual.trees.length, 12);
+      assert.equal(actual.trees.length, 18);
       expected.items = actual.items;
       assert.ok(actual.items.length > 0);
     }
@@ -101,9 +101,9 @@ test('nearby drops stack privately and can only be claimed once', { timeout: 500
   await snapshot(first);
   const second = join();
   await Promise.all([snapshot(first), snapshot(second)]);
-  first.send('start:sparse');
+  first.send('start');
   const [initial, shared] = await Promise.all([snapshot(first), snapshot(second)]);
-  assert.equal(initial.trees.length, 6);
+  assert.equal(initial.trees.length, 18);
   assert.deepEqual(shared.trees, initial.trees);
   const logs = initial.items.filter(item => item.kind === 'wood');
   const stone = initial.items.find(item => item.kind === 'stone');
@@ -246,6 +246,7 @@ test('night damage, team loss and a fresh shared restart', { timeout: 5000 }, as
     assert.equal(fresh.elapsedMs, 0);
     assert.equal(fresh.health, 100);
     assert.equal(fresh.living, 2);
+    assert.equal(fresh.trees.length, 18);
     assert.notDeepEqual(fresh.trees, initial.trees);
     assert.ok(fresh.items.some(item => item.kind === 'wood'));
     assert.deepEqual(fresh.inventory, initial.inventory);

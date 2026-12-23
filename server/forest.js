@@ -1,14 +1,22 @@
-export const densities = { sparse: 6, normal: 12, dense: 18 };
-
-export function generateTrees(tier, density, random = Math.random) {
-  const target = densities[density] * tier ** 2;
-  let best = [];
-  // A few early placements can block the final tree in dense forests.
-  for (let i = 0; i < 5 && best.length < target; i++) {
+export function generateTrees(tier, random = Math.random) {
+  const target = 18 * tier ** 2;
+  for (let i = 0; i < 5; i++) {
     const trees = scatter(tier, target, random);
-    if (trees.length > best.length) best = trees;
+    if (trees.length === target) return trees;
   }
-  return best;
+
+  // If random placement repeatedly runs out of space, rotate evenly spaced
+  // rings. Six trees per 11 m of radius keeps adjacent trunks at least 11 m apart.
+  const trees = [];
+  for (let ring = 1; trees.length < target; ring++) {
+    const offset = random() * 2 * Math.PI;
+    const count = Math.min(6 * ring, target - trees.length);
+    for (let i = 0; i < count; i++) {
+      const angle = offset + i * 2 * Math.PI / count;
+      trees.push({ x: 11 * ring * Math.cos(angle), z: 11 * ring * Math.sin(angle) });
+    }
+  }
+  return trees;
 }
 
 function scatter(tier, target, random) {

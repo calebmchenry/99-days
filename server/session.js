@@ -1,4 +1,4 @@
-import { densities, generateTrees, dropWood } from './forest.js';
+import { generateTrees, dropWood } from './forest.js';
 import { createServer } from 'node:https';
 import { createReadStream } from 'node:fs';
 import { extname } from 'node:path';
@@ -64,7 +64,6 @@ export function createSession(tls, now = () => performance.now()) {
   let lastTick = 0;
   let trees = [];
   let drops = [];
-  let density = 'normal';
   const owners = new Map();
   const pickupLocks = new Map();
 
@@ -79,7 +78,7 @@ export function createSession(tls, now = () => performance.now()) {
     lastTick = 0;
     owners.clear();
     pickupLocks.clear();
-    trees = generateTrees(fireTier, density);
+    trees = generateTrees(fireTier);
     drops = [...stones];
     dropWood(trees, drops, owners);
     for (const peer of room.clients) resetPlayer(peer);
@@ -147,13 +146,7 @@ export function createSession(tls, now = () => performance.now()) {
       if (binary) return;
       const message = data.toString();
       if (startedAt === null) {
-        if (peer !== room.clients.values().next().value) return;
-        if (message === 'start' || message.startsWith('start:')) {
-          const preset = message === 'start' ? 'normal' : message.slice(6);
-          if (!Object.hasOwn(densities, preset)) return;
-          density = preset;
-          start();
-        }
+        if (peer === room.clients.values().next().value && message === 'start') start();
         return;
       }
 
