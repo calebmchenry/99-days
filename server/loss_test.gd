@@ -29,6 +29,22 @@ func _initialize() -> void:
 	session.health = 25
 	game._show_session(session)
 	check(game.health == 25 and game.clearing == world, "Damage should preserve the world")
+	session.token = "test"
+	session.offline = [2]
+	session.players = [1]
+	game._show_session(session)
+	check(game._connection_status() == "Player 2 offline", "Show the missing teammate")
+	session.offline = []
+	session.players = [1, 2]
+	game._show_session(session)
+	check(game._connection_status() == "Player 2 returned to the fire", "Announce a return")
+	world.player.position.z = 20
+	game._disconnected()
+	check(game.clearing == null and game.retry_at > 0, "Stop movement and retry on disconnect")
+	await process_frame
+	game._show_session(session)
+	check(game.clearing.player.position == Vector3(0, 0, 5), "Respawn by the fire")
+	check(game.health == 25 and game._connection_status() == "Back at the fire", "Resume with saved HP")
 	session.health = 0
 	session.living = 1
 	game._show_session(session)

@@ -35,7 +35,7 @@ This exports the single-threaded Web build to `build/web`, installs server depen
 6. Walk toward a tree and pick up a floating log. Check that it disappears on both devices and only one Wood count increases. Try racing to the same stone.
 7. Watch for dusk in the last 20 seconds of the day. At nightfall, both screens should show **Night 1** and count down from **1:30**. Dawn fills the last 20 seconds of the night. **Day 2** starts 4 minutes and 30 seconds after Start.
 
-If the leader leaves before starting, the next player becomes leader. Late arrivals enter an active game immediately. A disconnected browser retries automatically with a new player number. Close all joined tabs to reset the session.
+If the leader leaves before starting, the next player becomes leader. Late arrivals enter an active game immediately. During a run, keep the game tab open if Wi-Fi drops. The game retries automatically, and teammates can see who is offline. For 60 seconds after the server detects a disconnect, you keep your player number, health, and supplies. Living players return beside the fire. The clock keeps running even if everyone briefly disconnects. Closing all tabs resets an active run once the last reservation expires. Reloading the page or reconnecting after the timeout joins as a new player.
 
 Stop the server with Ctrl+C. Use `make web` to rebuild while serving, then reload the browsers. Use `make serve` to serve an existing build or `make test` to export and test touch controls, the day/night cycle, asset delivery, multiplayer lobby, and item collection.
 
@@ -61,7 +61,7 @@ Trees drop 1–3 logs each on Day 1. At sunrise, a tree drops another 1–3 only
 
 ## Gathering supplies
 
-Walk within 1.5 meters of floating wood or stone to collect it automatically. The eight inventory slots start empty. Each new resource fills the next slot, and repeat pickups stack there. The server checks the reported ground position and awards each item once. Leaving returns carried items to their last pickup spots. Reconnecting starts you with empty slots.
+Walk within 1.5 meters of floating wood or stone to collect it automatically. The eight inventory slots start empty. Each new resource fills the next slot, and repeat pickups stack there. The server checks the reported ground position and awards each item once. If you stay disconnected for 60 seconds, your supplies return to their last pickup spots.
 
 ## Workbench
 

@@ -330,3 +330,74 @@ test('workbench spends private materials once and shares builds across camp', { 
   assert.equal(morning.health, 95);
   assert.equal(morning.items.filter(item => item.kind === 'stone').length, 2);
 });
+
+test('a phone resumes at safety with its own supplies until the grace period expires', { timeout: 5000 }, async t => {
+  const tls = developmentTLS([]);
+  let now = 0;
+  const server = createSession(tls, () => now);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  function join(token = 'new') {
+    const socket = new WebSocket(`wss://127.0.0.1:${server.address().port}/session?resume=${token}`, { ca: tls.cert });
+    t.after(() => socket.terminate());
+    return socket;
+  }
+  async function snapshot(socket) {
+    const [data] = await once(socket, 'message');
+    return JSON.parse(data);
+  }
+
+  const first = join();
+  const { token, id } = await snapshot(first);
+  assert.ok(token);
+  first.send('start');
+  const initial = await snapshot(first);
+  first.close();
+  await once(first, 'close');
+  now = 10000;
+  const phone = join(token);
+  const solo = await snapshot(phone);
+  assert.equal(solo.elapsedMs, now);
+  assert.deepEqual(solo.trees, initial.trees);
+  const friend = join();
+  const [, other] = await Promise.all([snapshot(phone), snapshot(friend)]);
+  assert.notEqual(token, other.token);
+  const stone = initial.items.find(item => item.kind === 'stone');
+  phone.send(JSON.stringify({ type: 'pickup', x: stone.x, z: stone.z }));
+  const [loaded] = await Promise.all([snapshot(phone), snapshot(friend)]);
+  assert.equal(loaded.inventory.stone, 1);
+  phone.send(JSON.stringify({ type: 'position', x: 15, z: 0 }));
+  phone.ping();
+  await once(phone, 'pong');
+  now = 181000;
+  const [hurt] = await Promise.all([snapshot(phone), snapshot(friend)]);
+  assert.equal(hurt.health, 95);
+  phone.terminate();
+  const away = await snapshot(friend);
+  assert.deepEqual(away.offline, [id]);
+  assert.equal(away.living, 1);
+  assert.ok(!away.items.some(item => item.id === stone.id));
+
+  now += 30000;
+  const back = join(token);
+  const [resumed, together] = await Promise.all([snapshot(back), snapshot(friend)]);
+  assert.equal(resumed.id, id);
+  assert.equal(resumed.health, 95);
+  assert.deepEqual(resumed.inventory, loaded.inventory);
+  assert.equal(resumed.elapsedMs, now);
+  assert.equal(together.living, 2);
+  assert.equal(together.offline, undefined);
+
+  const replacement = join(token);
+  const [fresh] = await Promise.all([snapshot(replacement), snapshot(friend), once(back, 'close')]);
+  assert.deepEqual(fresh.players, [id, other.id]);
+  replacement.terminate();
+  await snapshot(friend);
+  now += 61000;
+  const expired = await snapshot(friend);
+  assert.ok(expired.items.some(item => item.id === stone.id));
+  const newcomer = await snapshot(join(token));
+  assert.notEqual(newcomer.id, id);
+  assert.equal(newcomer.inventory.stone, 0);
+});

@@ -14,6 +14,11 @@ var countdown := ""
 var socket := WebSocketPeer.new()
 var endpoint: String
 var retry_at := -1
+var resume_token := "new"
+var connection_deadline := 0
+var offline: Array = []
+var notice := ""
+var notice_until := 0
 var phase := "title"
 var heading := "99 Days"
 var detail := ""
@@ -73,6 +78,7 @@ func _quit_run() -> void:
 	set_process(false)
 	socket.close()
 	socket = WebSocketPeer.new()
+	resume_token = "new"
 	phase = "title"
 	heading = "99 Days"
 	detail = ""
@@ -97,40 +103,53 @@ func _on_action() -> void:
 	action.hide()
 	detail = "Joining…"
 	queue_redraw()
-	socket.connect_to_url(endpoint)
+	_connect_session()
 	set_process(true)
 
 
+func _connect_session() -> void:
+	retry_at = -1
+	connection_deadline = Time.get_ticks_msec() + 15000
+	socket = WebSocketPeer.new()
+	socket.connect_to_url(endpoint + "?resume=" + resume_token)
+
+
+func _disconnected() -> void:
+	action.hide()
+	roster.hide()
+	quit_button.hide()
+	if clearing:
+		clearing.queue_free()
+		clearing = null
+	phase = "title"
+	heading = "99 Days"
+	detail = "Disconnected · Retrying…"
+	queue_redraw()
+	retry_at = Time.get_ticks_msec() + 2000
+
+
 func _process(_delta: float) -> void:
+	var now := Time.get_ticks_msec()
+	if retry_at >= 0:
+		if now >= retry_at:
+			_connect_session()
+		return
 	socket.poll()
-	match socket.get_ready_state():
-		WebSocketPeer.STATE_CLOSED:
-			var now := Time.get_ticks_msec()
-			if retry_at < 0:
-				action.hide()
-				roster.hide()
-				quit_button.hide()
-				if clearing:
-					clearing.queue_free()
-					clearing = null
-				phase = "title"
-				heading = "99 Days"
-				detail = "Reconnecting…"
-				queue_redraw()
-				retry_at = now + 2000
-			elif now >= retry_at:
-				retry_at = -1
-				socket = WebSocketPeer.new()
-				socket.connect_to_url(endpoint)
-		WebSocketPeer.STATE_OPEN:
-			while socket.get_available_packet_count() > 0:
-				var data = JSON.parse_string(socket.get_packet().get_string_from_utf8())
-				if data is Dictionary:
-					if data.get("type") == "session":
-						_show_session(data)
-					if data.has("elapsedMs"):
-						start_ticks = Time.get_ticks_msec() - int(data.elapsedMs)
-						next_update = 0
+	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		while socket.get_available_packet_count() > 0:
+			var data = JSON.parse_string(socket.get_packet().get_string_from_utf8())
+			if data is Dictionary:
+				connection_deadline = now + 15000
+				if data.get("type") == "session":
+					_show_session(data)
+				if data.has("elapsedMs"):
+					start_ticks = Time.get_ticks_msec() - int(data.elapsedMs)
+					next_update = 0
+	# A dropped Wi-Fi link can leave a browser socket open without receiving clocks.
+	if socket.get_ready_state() == WebSocketPeer.STATE_CLOSED or now >= connection_deadline:
+		socket.close()
+		_disconnected()
+		return
 	if phase == "game" and health > 0:
 		var ticks := Time.get_ticks_msec()
 		if ticks >= next_update:
@@ -183,6 +202,21 @@ func _craft(id: String) -> void:
 
 
 func _show_session(data: Dictionary) -> void:
+	var returning: bool = phase == "title" and resume_token != "new" and data.get("token") == resume_token
+	resume_token = data.get("token", "new")
+	var previous := offline
+	offline = data.get("offline", [])
+	if phase != "game":
+		notice = ""
+	if returning and data.phase == "game":
+		notice = "Back at the fire"
+		notice_until = Time.get_ticks_msec() + 4000
+	elif data.phase == "game":
+		for id in previous:
+			if id in data.players:
+				notice = "Player %d returned to the fire" % id
+				notice_until = Time.get_ticks_msec() + 4000
+				break
 	phase = data.phase
 	roster.visible = phase == "lobby"
 	quit_button.visible = phase == "lost"
@@ -228,8 +262,16 @@ func _show_session(data: Dictionary) -> void:
 			clearing.controls.set_inventory(data.inventory)
 		clearing.set_fire_tier(int(data.get("fireTier", 1)))
 		var count := int(data.get("living", data.players.size()))
-		detail = "1 player at camp" if count == 1 else "%d players at camp" % count
+		detail = "1 survivor online" if count == 1 else "%d survivors online" % count
 	_layout()
+
+
+func _connection_status() -> String:
+	if offline.size() == 1:
+		return "Player %d offline" % offline[0]
+	if offline.size() > 1:
+		return "%d players offline" % offline.size()
+	return notice if Time.get_ticks_msec() < notice_until else ""
 
 
 func _draw() -> void:
@@ -251,6 +293,9 @@ func _draw() -> void:
 
 		draw_set_transform(Vector2(size.x / 2, 0))
 		_center_text("Fire tier %d  ·  %s" % [clearing.fire_tier if clearing else 1, detail], 57 if size.x < 720 else 30, 15, Color.WHITE)
+		var status := _connection_status()
+		if not status.is_empty():
+			_center_text(status, 106 if size.x < 720 else 57, 16, Color("b6e6d5"))
 		if clearing and clearing.exposed and is_night:
 			_center_text("Return to the fire!", 82, 17, Color("ffb456"))
 		return
@@ -283,6 +328,8 @@ func _draw() -> void:
 	if phase == "lost" or phase == "game":
 		_center_text(heading, -55, 46, Color("fff1d6"))
 		_center_text(detail, -13, 21, Color("b6e6d5"))
+		if phase == "game" and not offline.is_empty():
+			_center_text(_connection_status(), 20, 17, Color("ffb456"))
 		return
 	if phase == "lobby":
 		_center_text(heading, -87, 42, Color("fff1d6"))

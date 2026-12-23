@@ -1,4 +1,5 @@
 import { generateTrees, dropWood } from './forest.js';
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:https';
 import { createReadStream } from 'node:fs';
 import { extname } from 'node:path';
@@ -67,6 +68,27 @@ export function createSession(tls, now = () => performance.now()) {
     verifyClient: ({ origin, req }) => !origin || origin === 'https://' + req.headers.host,
   });
   let nextId = 1;
+  // Player records outlive their sockets during a brief network interruption.
+  const participants = new Set();
+  const graceMs = 60000;
+
+  function removePlayer(peer) {
+    participants.delete(peer);
+    for (const [id, owner] of owners) {
+      if (owner === peer) owners.delete(id);
+    }
+  }
+
+  function expireOffline() {
+    let changed = false;
+    for (const peer of participants) {
+      if (!peer.socket && now() >= peer.expiresAt) {
+        removePlayer(peer);
+        changed = true;
+      }
+    }
+    if (changed) publish();
+  }
 
   let startedAt = null;
   let daysSurvived = null;
@@ -98,7 +120,10 @@ export function createSession(tls, now = () => performance.now()) {
     trees = generateTrees(fireTier);
     drops = [...stones];
     dropWood(trees, drops, owners);
-    for (const peer of room.clients) resetPlayer(peer);
+    for (const peer of participants) {
+      if (peer.socket) resetPlayer(peer);
+      else removePlayer(peer);
+    }
     publish();
   }
 
@@ -130,7 +155,7 @@ export function createSession(tls, now = () => performance.now()) {
     lastTick = seconds;
     if (!ticks && !sunrise) return;
     let damage = 0;
-    for (const peer of room.clients) {
+    for (const peer of participants) {
       if (peer.exposed && peer.health > 0) {
         const taken = Math.min(peer.health, ticks * damagePerTick);
         peer.health -= taken;
@@ -141,8 +166,8 @@ export function createSession(tls, now = () => performance.now()) {
     if (sunrise) {
       dropWood(trees, drops, owners);
       if (built.has('bed')) {
-        for (const peer of room.clients) {
-          if (peer.health > 0 && !peer.exposed) peer.health = Math.min(100, peer.health + 25);
+        for (const peer of participants) {
+          if (peer.socket && peer.health > 0 && !peer.exposed) peer.health = Math.min(100, peer.health + 25);
         }
       }
       const looseStones = drops.filter(item => item.kind === 'stone' && !owners.has(item.id));
@@ -157,26 +182,30 @@ export function createSession(tls, now = () => performance.now()) {
   }
 
   function publish(lossDays) {
-    // The WebSocket server keeps clients in join order and removes closed peers.
-    const players = [...room.clients].map(peer => peer.id);
-    const living = [...room.clients].filter(peer => peer.health > 0).length;
-    if (!players.length) {
+    const online = [...participants].filter(peer => peer.socket);
+    const players = online.map(peer => peer.id);
+    const offline = [...participants].filter(peer => !peer.socket && peer.health > 0)
+      .map(peer => peer.id);
+    const living = online.filter(peer => peer.health > 0).length;
+    if (!participants.size) {
       startedAt = null;
       daysSurvived = null;
-    } else if (!living && daysSurvived === null) {
+    } else if (!living && !offline.length && daysSurvived === null) {
       daysSurvived = lossDays ?? Math.floor((now() - startedAt) / (cycleSeconds * 1000));
     }
     const phase = startedAt === null ? 'lobby' : daysSurvived === null ? 'game' : 'lost';
     const elapsedMs = phase === 'game' ? now() - startedAt : undefined;
     const items = phase === 'game' ? drops.filter(item => !owners.has(item.id)) : undefined;
-    for (const peer of room.clients) {
-      if (peer.readyState === WebSocket.OPEN) {
+    for (const peer of participants) {
+      if (peer.socket?.readyState === WebSocket.OPEN) {
         const inventory = items ? { wood: 0, stone: 0 } : undefined;
         for (const [id, owner] of owners) {
           if (inventory && owner === peer) inventory[drops[id].kind]++;
         }
-        peer.send(JSON.stringify({
+        peer.socket.send(JSON.stringify({
           type: 'session', id: peer.id, phase, elapsedMs, players, leader: players[0],
+          ...(peer.token && { token: peer.token }),
+          ...(offline.length && { offline }),
           ...(items && {
             trees, fireTier, health: peer.health, living,
             workbench: { ...bench, recipes, tier: tier(), built: [...built] },
@@ -189,17 +218,28 @@ export function createSession(tls, now = () => performance.now()) {
     }
   }
 
-  room.on('connection', peer => {
-    peer.id = nextId++;
-    resetPlayer(peer);
-    peer.alive = true;
-    peer.on('pong', () => { peer.alive = true; });
-    peer.on('error', () => peer.terminate());
-    peer.on('message', (data, binary) => {
-      if (binary) return;
+  room.on('connection', (socket, req) => {
+    expireOffline();
+    const resume = new URLSearchParams(req.url.split('?')[1]).get('resume');
+    let peer = resume && [...participants].find(player => player.token === resume);
+    if (peer) {
+      // A phone may reconnect before the old connection misses its next ping.
+      peer.socket?.terminate();
+      peer.exposed = false;
+    } else {
+      peer = { id: nextId++, token: resume ? randomUUID() : undefined };
+      resetPlayer(peer);
+      participants.add(peer);
+    }
+    peer.socket = socket;
+    socket.alive = true;
+    socket.on('pong', () => { socket.alive = true; });
+    socket.on('error', () => socket.terminate());
+    socket.on('message', (data, binary) => {
+      if (binary || peer.socket !== socket) return;
       const message = data.toString();
       if (startedAt === null) {
-        if (peer === room.clients.values().next().value && message === 'start') start();
+        if (peer === participants.values().next().value && message === 'start') start();
         return;
       }
 
@@ -245,10 +285,14 @@ export function createSession(tls, now = () => performance.now()) {
       }
       if (owners.size !== before) publish();
     });
-    peer.on('close', () => {
-      // Rejoining assigns a new player, so return abandoned supplies to the clearing.
-      for (const [id, owner] of owners) {
-        if (owner === peer) owners.delete(id);
+    socket.on('close', () => {
+      if (peer.socket !== socket) return;
+      if (peer.token && startedAt !== null && daysSurvived === null) {
+        peer.socket = null;
+        peer.exposed = false;
+        peer.expiresAt = now() + graceMs;
+      } else {
+        removePlayer(peer);
       }
       publish();
     });
@@ -263,13 +307,16 @@ export function createSession(tls, now = () => performance.now()) {
         peer.alive = false;
         peer.ping();
         // Resync browsers after backgrounding or device sleep.
-        if (startedAt !== null && daysSurvived === null && peer.readyState === WebSocket.OPEN) {
-          peer.send(JSON.stringify({ type: 'clock', elapsedMs: now() - startedAt }));
+        if (peer.readyState === WebSocket.OPEN) {
+          peer.send(JSON.stringify({ type: 'clock', elapsedMs: startedAt === null ? undefined : now() - startedAt }));
         }
       }
     }
-  }, 15000);
-  const worldTimer = setInterval(worldTick, 250);
+  }, 5000);
+  const worldTimer = setInterval(() => {
+    expireOffline();
+    worldTick();
+  }, 250);
   server.on('close', () => {
     clearInterval(worldTimer);
     clearInterval(heartbeat);
