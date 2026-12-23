@@ -2,10 +2,11 @@ extends Node3D
 
 signal pickup_requested(ground: Vector2)
 
-const RADII := [9.0, 15.0, 22.0]
+const METERS_PER_TIER := 30.0
+const MAX_TIER := 3
 const PLAYER_RADIUS := 0.43
 var fire_tier := 1
-var reveal_radius: float = RADII[0]
+var reveal_radius := METERS_PER_TIER
 var fog := ShaderMaterial.new()
 var rings: Array[Node3D] = []
 var controls := preload("res://controls.gd").new()
@@ -188,15 +189,25 @@ func _batch(parent: Node3D, shape: Mesh, transforms: Array[Transform3D], colors:
 
 
 func set_fire_tier(tier: int) -> void:
-	fire_tier = clampi(tier, 1, RADII.size())
-	reveal_radius = RADII[fire_tier - 1]
+	fire_tier = clampi(tier, 1, MAX_TIER)
+	reveal_radius = METERS_PER_TIER * fire_tier
 	fog.set_shader_parameter("radius", reveal_radius)
+	# Build scenery only when its ring is first revealed.
+	while rings.size() < fire_tier:
+		var inner := rings.size() * METERS_PER_TIER
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 99 + rings.size()
+		var ring := Node3D.new()
+		add_child(ring)
+		rings.append(ring)
+		_scatter(ring, rng, maxf(1.8, inner), inner + METERS_PER_TIER)
 	for i in rings.size():
 		rings[i].visible = i < fire_tier
 
 
 func _landscape() -> void:
-	_mesh(self, _cylinder(65, 65, 1, 64), Vector3.DOWN * 0.5, Color("679852"))
+	var ground_radius := MAX_TIER * METERS_PER_TIER + 2.0
+	_mesh(self, _cylinder(ground_radius, ground_radius, 1, 64), Vector3.DOWN * 0.5, Color("679852"))
 	var clouds := NoiseTexture2D.new()
 	clouds.noise = FastNoiseLite.new()
 	clouds.seamless = true
@@ -212,16 +223,6 @@ func _landscape() -> void:
 	veil.material_override = fog
 	veil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(veil)
-
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 99
-	var inner := 1.8
-	for outer in RADII:
-		var ring := Node3D.new()
-		add_child(ring)
-		rings.append(ring)
-		_scatter(ring, rng, inner, outer)
-		inner = outer
 
 
 func _scatter(ring: Node3D, rng: RandomNumberGenerator, inner: float, outer: float) -> void:

@@ -19,11 +19,12 @@ func _initialize() -> void:
 	world.set_physics_process(false)
 	world.controls.movement = Vector2(1, 1).normalized()
 	var previous := 0.0
-	for tier in range(1, world.RADII.size() + 1):
+	for tier in range(1, world.MAX_TIER + 1):
 		session.fireTier = tier
 		game._show_session(session)
 		var radius: float = world.reveal_radius
-		check(radius > previous, "Each tier must reveal more ground")
+		check(radius == previous + 30.0, "Each tier must add 30 meters")
+		check(world.rings.size() == tier, "Build each ring on first reveal")
 		check(world.fog.get_shader_parameter("radius") == radius, "Fog must track fire tier")
 		for i in world.rings.size():
 			check(world.rings[i].visible == (i < tier), "Only revealed scenery should be visible")
