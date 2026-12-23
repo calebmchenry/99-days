@@ -52,6 +52,8 @@ Stop the server with Ctrl+C. Use `make web` to rebuild while serving, then reloa
 
 Everyone starts with 100 HP. At night, standing outside the dotted campfire circle costs 5 HP per second. Step back inside to stop taking damage. Health carries over at sunrise.
 
+Every 15 seconds after nightfall, if no deer is active, one upright deer picks a random living player outside the circle. It appears 10 meters away and runs a little faster than you. A hit costs 20 HP, with 1.5 seconds between hits. Reach the circle and it runs back into the forest and disappears. It also retreats if its target dies or disconnects. Sunrise ends the hunt.
+
 At zero HP you wait while surviving teammates play on. When nobody is left alive, everyone sees how many sunrises the team reached. Any player can tap **Restart** to put everyone back at Day 1 with full health and fresh supplies. **Quit** disconnects just that player and returns them to the title screen.
 
 ## Forests
@@ -72,7 +74,7 @@ All five forest tiers are open from the start. Wolves and bears hunt day and nig
 | 4 | 90–120 m | 14 | 7 |
 | 5 | 120–150 m | 9 | 27 |
 
-Animals chase the nearest living player within 10 meters and turn back if drawn more than 15 meters from home. Run at full speed toward camp to escape. Bears stop chasing inside 90 meters and wolves stop inside 30 meters. A wolf bite costs 10 HP and a bear hit costs 25 HP. Each animal can hit once every 1.5 seconds. Night exposure still applies.
+Wolves and bears chase the nearest living player within 10 meters and turn back if drawn more than 15 meters from home. Run at full speed toward camp to escape. Bears stop chasing inside 90 meters and wolves stop inside 30 meters. A wolf bite costs 10 HP and a bear hit costs 25 HP. Each animal can hit once every 1.5 seconds. Night exposure still applies.
 
 ## Gathering supplies
 

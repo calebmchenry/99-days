@@ -469,3 +469,49 @@ test('wildlife attacks by day and stacks with night exposure', { timeout: 5000 }
   peer.send(JSON.stringify({ type: 'position', x: 0, z: 5 }));
   assert.deepEqual((await next()).animals, []);
 });
+
+test('both phones see the same night deer and only its target gets a warning', { timeout: 5000 }, async t => {
+  const tls = developmentTLS([]);
+  let now = 0;
+  const server = createSession(tls, () => now, () => []);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  async function join() {
+    const peer = new WebSocket('wss://127.0.0.1:' + server.address().port + '/session', { ca: tls.cert });
+    t.after(() => peer.terminate());
+    await once(peer, 'message');
+    return peer;
+  }
+  async function wildlife(peer) {
+    while (true) {
+      const [data] = await once(peer, 'message');
+      const packet = JSON.parse(data);
+      if (packet.type === 'wildlife') return packet.animals;
+    }
+  }
+  const first = await join();
+  const second = await join();
+  first.send('start');
+  await once(second, 'message');
+  now = 194000;
+  for (const [peer, x] of [[first, 11], [second, 10]]) {
+    peer.send(JSON.stringify({ type: 'position', x, z: 0 }));
+    peer.ping();
+    await once(peer, 'pong');
+  }
+  now = 195000;
+  const [[deer], [seen]] = await Promise.all([wildlife(first), wildlife(second)]);
+  assert.equal(deer.kind, 'deer');
+  assert.equal(deer.chasing, true);
+  assert.deepEqual(seen, { ...deer, chasing: false });
+  first.send(JSON.stringify({ type: 'position', x: 10, z: 0 }));
+  first.ping();
+  await once(first, 'pong');
+  now += 250;
+  const [retreat] = await wildlife(first);
+  assert.equal(retreat.chasing, false);
+  assert.ok(Math.hypot(retreat.x, retreat.z) > Math.hypot(deer.x, deer.z));
+  now = 270000;
+  assert.deepEqual(await wildlife(first), []);
+});

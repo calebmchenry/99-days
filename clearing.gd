@@ -153,7 +153,13 @@ func _physics_process(delta: float) -> void:
 		var goal: Vector3 = destinations[id]
 		if body.position.distance_squared_to(goal) > 0.0001:
 			body.look_at(goal)
-			body.position = body.position.move_toward(goal, 4.5 * delta)
+			var speed := 8.0 if body.has_meta("limbs") else 4.5
+			body.position = body.position.move_toward(goal, speed * delta)
+			if body.has_meta("limbs"):
+				var stride := sin(Time.get_ticks_msec() * 0.016) * 0.65
+				for limb in body.get_meta("limbs"):
+					limb.rotation.x = stride
+					stride = -stride
 
 
 func sync_items(items: Array, radius: float, elapsed_ms := 0.0) -> void:
@@ -497,13 +503,13 @@ func sync_animals(snapshot: Array) -> void:
 		var goal := Vector3(animal.x, 0, animal.z)
 		destinations[id] = goal
 		if not animals.has(id):
-			var body := _animal(animal.kind == "bear")
+			var body := _deer() if animal.kind == "deer" else _animal(animal.kind == "bear")
 			add_child(body)
 			body.position = goal
 			body.rotation.y = id * 2.4
 			animals[id] = body
 		if animal.chasing:
-			if threat != "Bear":
+			if animal.kind == "deer" or threat not in ["Bear", "Deer"]:
 				threat = animal.kind.capitalize()
 			var body: Node3D = animals[id]
 			var target := Vector3(player.position.x, 0, player.position.z)
@@ -538,4 +544,34 @@ func _animal(bear: bool) -> Node3D:
 			_mesh(body, _cylinder(0, 0.15, 0.32, 4), Vector3(x, 1.36, -0.57), Color(fur))
 		_box(body, Vector3(0.09, 0.065, 0.04), Vector3(x, 1.09, -0.85), "ffad32")
 		body.get_child(-1).material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return body
+
+
+func _deer() -> Node3D:
+	var body := Node3D.new()
+	var limbs := []
+	var fur := "52332d"
+	var bone := "efd9aa"
+	_box(body, Vector3(0.68, 1.08, 0.45), Vector3(0, 1.7, 0), fur)
+	_box(body, Vector3(0.32, 0.68, 0.33), Vector3(0, 2.3, -0.09), fur)
+	_box(body, Vector3(0.52, 0.62, 0.53), Vector3(0, 2.72, -0.21), bone)
+	_box(body, Vector3(0.36, 0.29, 0.48), Vector3(0, 2.56, -0.62), bone)
+	_box(body, Vector3(0.27, 0.16, 0.1), Vector3(0, 2.6, -0.86), "241c24")
+	for side: float in [-1.0, 1.0]:
+		var leg := Node3D.new()
+		var arm := Node3D.new()
+		body.add_child(leg)
+		body.add_child(arm)
+		leg.position = Vector3(side * 0.21, 1.24, 0)
+		arm.position = Vector3(side * 0.45, 2.2, 0)
+		limbs.append_array([leg, arm] if side < 0 else [arm, leg])
+		_box(leg, Vector3(0.2, 1.24, 0.23), Vector3(0, -0.62, 0), fur)
+		_box(arm, Vector3(0.17, 1.35, 0.2), Vector3(0, -0.67, 0), fur)
+		_box(body, Vector3(0.13, 0.1, 0.05), Vector3(side * 0.15, 2.8, -0.49), "ff3025")
+		body.get_child(-1).material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_box(body, Vector3(0.11, 1.12, 0.11), Vector3(side * 0.59, 3.32, -0.15), bone)
+		body.get_child(-1).rotation.z = -side * 0.85
+		for tine in 3:
+			_box(body, Vector3(0.08, 0.46, 0.08), Vector3(side * (0.38 + tine * 0.28), 3.34 + tine * 0.24, -0.15), bone)
+	body.set_meta("limbs", limbs)
 	return body

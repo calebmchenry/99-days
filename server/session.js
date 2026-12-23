@@ -1,5 +1,5 @@
 import { generatePonds, cast, rollFish } from './fishing.js';
-import { mapTier, spawnAnimals, stepAnimals, nearbyAnimals } from './wildlife.js';
+import { mapTier, spawnAnimals, stepAnimals, nearbyAnimals, NightHunt } from './wildlife.js';
 import { generateTrees, generateMounds, dropWood } from './forest.js';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:https';
@@ -100,6 +100,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
   let trees = [];
   let mounds = [];
   let animals = [];
+  let hunt = new NightHunt();
   let ponds = [];
   let lastMove = 0;
   let drops = [];
@@ -111,6 +112,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
   const pickupLocks = new Map();
 
   function spawnPlayer(peer) {
+    hunt.escape(peer.id);
     peer.line = null;
     peer.x = 0;
     peer.z = 5;
@@ -132,6 +134,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     pickupLocks.clear();
     trees = generateTrees(mapTier);
     animals = populate(trees);
+    hunt = new NightHunt();
     ponds = generatePonds(mapTier, [...trees, ...animals]);
     mounds = generateMounds(mapTier, trees, ponds);
     lastMove = startedAt;
@@ -333,6 +336,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
         peer.x = x;
         peer.z = z;
         peer.exposed = Math.hypot(x, z) > safeRadius;
+        if (!peer.exposed) hunt.escape(peer.id);
         checkLine(peer, now());
         if (request.type === 'cancel' && peer.line) return fishingUpdate(peer, 'idle');
         if (request.type === 'hook') return hook(peer);
@@ -401,13 +405,19 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     if (startedAt === null || daysSurvived !== null) return;
     const time = now();
     const players = [...participants].filter(p => p.health && p.socket?.readyState === WebSocket.OPEN);
-    const damaged = stepAnimals(animals, players, time, Math.min(0.25, (time - lastMove) / 1000));
+    const delta = Math.min(0.25, (time - lastMove) / 1000);
+    const elapsed = time - startedAt;
+    const cycle = Math.floor(elapsed / (cycleSeconds * 1000));
+    const nightStart = startedAt + (cycle * cycleSeconds + daySeconds) * 1000;
+    const damaged = stepAnimals(animals, players, time, delta);
+    const deerHit = hunt.step(players, time, delta, time >= nightStart ? nightStart : null, safeRadius, trees, ponds);
+    const wildlife = hunt.deer ? [...animals, hunt.deer] : animals;
     lastMove = time;
-    if (damaged) publish();
+    if (damaged || deerHit) publish();
     for (const player of players) {
       if (!player.health) continue;
       checkLine(player, time);
-      const nearby = nearbyAnimals(animals, player);
+      const nearby = nearbyAnimals(wildlife, player);
       if (!nearby.length && !player.lastWildlife) continue;
       const packet = JSON.stringify({ type: 'wildlife', animals: nearby });
       if (packet !== player.lastWildlife) player.socket.send(packet);

@@ -79,3 +79,82 @@ export function nearbyAnimals(animals, player) {
   return animals.filter(a => distance(a, player) < 18)
     .map(({ id, kind, x, z, target }) => ({ id, kind, x, z, chasing: target === player.id }));
 }
+
+// One roaming deer per session. Missed checks never queue up additional hunts.
+export class NightHunt {
+  deer = null;
+  lastCheck = 0;
+
+  escape(id) {
+    if (this.deer?.target === id) {
+      this.deer.target = undefined;
+      this.deer.remaining = 16;
+    }
+  }
+
+  step(players, now, delta, nightStart, safeRadius, trees, ponds) {
+    if (nightStart === null) {
+      this.deer = null;
+      return false;
+    }
+    const check = nightStart + Math.floor((now - nightStart) / 15000) * 15000;
+    if (check > nightStart && check > this.lastCheck) {
+      this.lastCheck = check;
+      if (!this.deer) {
+        const exposed = players.filter(p => p.health && p.exposed);
+        if (exposed.length) {
+          const target = exposed[Math.floor(Math.random() * exposed.length)];
+          this.deer = spawnDeer(target, safeRadius, trees, ponds);
+          return false;
+        }
+      }
+    }
+    const deer = this.deer;
+    if (!deer) return false;
+    const target = players.find(p => p.id === deer.target && p.health && p.exposed);
+    if (!target) {
+      if (deer.target !== undefined) this.escape(deer.target);
+      const stride = Math.min(deer.remaining, delta * 8);
+      const radius = Math.hypot(deer.x, deer.z);
+      deer.x += deer.x / radius * stride;
+      deer.z += deer.z / radius * stride;
+      deer.remaining -= stride;
+      if (!deer.remaining) this.deer = null;
+      return false;
+    }
+
+    const d = distance(deer, target);
+    if (d <= 1.6) {
+      if (now < deer.nextHit) return false;
+      target.health = Math.max(0, target.health - 20);
+      deer.nextHit = now + 1500;
+      if (!target.health) this.escape(target.id);
+      return true;
+    }
+    const fraction = Math.min(1, delta * 6 / d);
+    deer.x += (target.x - deer.x) * fraction;
+    deer.z += (target.z - deer.z) * fraction;
+    const radius = Math.hypot(deer.x, deer.z);
+    if (radius < safeRadius) {
+      deer.x *= safeRadius / radius;
+      deer.z *= safeRadius / radius;
+    }
+    return false;
+  }
+}
+
+function spawnDeer(target, safeRadius, trees, ponds) {
+  // Prefer the forest side so the route back to camp stays open.
+  const outward = Math.atan2(target.z, target.x);
+  const deer = { id: -1, kind: 'deer', target: target.id, nextHit: 0 };
+  for (let i = 0; i < 24; i++) {
+    const angle = outward + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 12;
+    const point = { x: target.x + 10 * Math.cos(angle), z: target.z + 10 * Math.sin(angle) };
+    const radius = Math.hypot(point.x, point.z);
+    if (radius <= safeRadius || radius > mapTier * 30) continue;
+    Object.assign(deer, point);
+    if (!trees.some(t => distance(t, point) < 1) &&
+        !ponds.some(p => distance(p, point) < p.radius + 0.5)) break;
+  }
+  return deer;
+}

@@ -59,6 +59,14 @@ func _initialize() -> void:
 	world._physics_process(0.1)
 	check(world.animals[0].position.x > 100 and world.animals[0].position.x < 101, "Smooth pursuit")
 	check(world.animals.size() == 1 and world.threat == "", "Clear warning after escape")
+	var deer := {"id": -1, "kind": "deer", "x": 104, "z": 3, "chasing": true}
+	world.sync_animals([deer, bear])
+	check(world.threat == "Deer", "Prioritize the deer warning")
+	deer.chasing = false
+	deer.x = 106
+	world.sync_animals([deer])
+	world._physics_process(0.1)
+	check(world.threat == "" and world.animals[-1].position.x > 104, "Show retreat without warning")
 	world.sync_animals([])
 	check(world.animals.is_empty(), "Remove distant animals")
 	quit(1 if failed else 0)

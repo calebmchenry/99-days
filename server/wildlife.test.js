@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateTrees } from './forest.js';
-import { mapTier, spawnAnimals, stepAnimals, nearbyAnimals } from './wildlife.js';
+import { NightHunt, mapTier, spawnAnimals, stepAnimals, nearbyAnimals } from './wildlife.js';
 
 test('animal density grows with area-adjusted depth and bears dominate the outer ring', () => {
   let seed = 99;
@@ -48,5 +48,54 @@ test('pursuit is shared, targets the closest survivor and stops at the species b
     assert.equal(near.health, 100 - damage);
     assert.equal(animal.x, home.x);
     assert.equal(animal.target, undefined);
+  }
+});
+
+test('one deer checks every 15 seconds, locks on, retreats and hunts again', () => {
+  const hunt = new NightHunt();
+  const first = { id: 1, health: 100, exposed: false, x: 12, z: 0 };
+  const second = { ...first, id: 2, x: 10 };
+  const tick = ms => hunt.step([first, second], ms, 0.25, 0, 10, [], []);
+  tick(15000);
+  assert.equal(hunt.deer, null);
+  first.exposed = true;
+  tick(29999);
+  assert.equal(hunt.deer, null);
+  tick(30000);
+  assert.equal(hunt.deer.x, 22);
+  second.x = 21;
+  second.exposed = true;
+  tick(30250);
+  assert.equal(hunt.deer.x, 20.5);
+  assert.equal(nearbyAnimals([hunt.deer], first)[0].chasing, true);
+  assert.equal(nearbyAnimals([hunt.deer], second)[0].chasing, false);
+  for (let ms = 30500; ms <= 32000; ms += 250) tick(ms);
+  assert.equal(first.health, 80);
+  assert.equal(second.health, 100);
+  first.exposed = false;
+  first.x = 10;
+  const before = hunt.deer.x;
+  tick(33250);
+  assert.ok(hunt.deer.x > before);
+  assert.equal(hunt.deer.target, undefined);
+  assert.equal(first.health, 80);
+  for (let ms = 33500; ms <= 35000; ms += 250) tick(ms);
+  assert.equal(hunt.deer, null);
+  tick(45000);
+  assert.equal(hunt.deer.target, second.id);
+  hunt.step([first, second], 90000, 0.25, null, 10, [], []);
+  assert.equal(hunt.deer, null);
+});
+
+test('a lost target ends pursuit even when another survivor is exposed', () => {
+  for (const disconnected of [false, true]) {
+    const hunt = new NightHunt();
+    const target = { id: 1, health: 100, exposed: true, x: 149, z: 0 };
+    const other = { ...target, id: 2 };
+    hunt.step([target], 15000, 0.25, 0, 10, [], []);
+    assert.ok(Math.hypot(hunt.deer.x, hunt.deer.z) <= 150);
+    if (!disconnected) target.health = 0;
+    hunt.step(disconnected ? [other] : [other, target], 15250, 0.25, 0, 10, [], []);
+    assert.equal(hunt.deer.target, undefined);
   }
 });
