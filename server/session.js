@@ -1,3 +1,4 @@
+import { densities, generateTrees, dropWood } from './forest.js';
 import { createServer } from 'node:https';
 import { createReadStream } from 'node:fs';
 import { extname } from 'node:path';
@@ -17,12 +18,9 @@ function nightTicks(seconds) {
 }
 
 const pickupRadius = 1.5;
-const drops = [
-  ['wood', 1.2, 2.6], ['stone', 2.4, 4], ['wood', -2.7, 4.6],
-  ['wood', 5, 1], ['stone', -4, 0], ['wood', -6, -2],
-  ['stone', 3, -3], ['wood', 0, -6], ['wood', -3, -4],
-  ['stone', 5, -5], ['wood', 6, 4], ['stone', -5, 5],
-].map(([kind, x, z], id) => ({ id, kind, x, z }));
+const stones = [
+  [2.4, 4], [-4, 0], [3, -3], [5, -5], [-5, 5],
+].map(([x, z], id) => ({ id, kind: 'stone', x, z }));
 
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -64,6 +62,9 @@ export function createSession(tls, now = () => performance.now()) {
   let startedAt = null;
   let daysSurvived = null;
   let lastTick = 0;
+  let trees = [];
+  let drops = [];
+  let density = 'normal';
   const owners = new Map();
 
   function resetPlayer(peer) {
@@ -76,17 +77,21 @@ export function createSession(tls, now = () => performance.now()) {
     daysSurvived = null;
     lastTick = 0;
     owners.clear();
+    trees = generateTrees(fireTier, density);
+    drops = [...stones];
+    dropWood(trees, drops, owners);
     for (const peer of room.clients) resetPlayer(peer);
     publish();
   }
 
-  function damageTick() {
+  function worldTick() {
     if (startedAt === null || daysSurvived !== null) return;
     const seconds = Math.floor((now() - startedAt) / 1000);
     const previous = nightTicks(lastTick);
     const ticks = nightTicks(seconds) - previous;
+    const sunrise = Math.floor(seconds / cycleSeconds) > Math.floor(lastTick / cycleSeconds);
     lastTick = seconds;
-    if (!ticks) return;
+    if (!ticks && !sunrise) return;
     let damage = 0;
     for (const peer of room.clients) {
       if (peer.exposed && peer.health > 0) {
@@ -95,8 +100,10 @@ export function createSession(tls, now = () => performance.now()) {
         damage = Math.max(damage, taken);
       }
     }
+    const before = drops.length;
+    if (sunrise) dropWood(trees, drops, owners);
     // If a delayed tick wipes the team, score the last lethal hit, even after sunrise.
-    if (damage) publish(Math.floor((previous + damage / damagePerTick - 1) / nightSeconds));
+    if (damage || drops.length !== before) publish(Math.floor((previous + damage / damagePerTick - 1) / nightSeconds));
   }
 
   function publish(lossDays) {
@@ -120,7 +127,7 @@ export function createSession(tls, now = () => performance.now()) {
         }
         peer.send(JSON.stringify({
           type: 'session', id: peer.id, phase, elapsedMs, players, leader: players[0],
-          ...(items && { fireTier, health: peer.health, living }),
+          ...(items && { trees, fireTier, health: peer.health, living }),
           ...(phase === 'lost' && { daysSurvived }),
           items, inventory, pickupRadius: items ? pickupRadius : undefined,
         }));
@@ -138,7 +145,11 @@ export function createSession(tls, now = () => performance.now()) {
       if (binary) return;
       const message = data.toString();
       if (startedAt === null) {
-        if (peer === room.clients.values().next().value && message === 'start') {
+        if (peer !== room.clients.values().next().value) return;
+        if (message === 'start' || message.startsWith('start:')) {
+          const preset = message === 'start' ? 'normal' : message.slice(6);
+          if (!Object.hasOwn(densities, preset)) return;
+          density = preset;
           start();
         }
         return;
@@ -148,7 +159,7 @@ export function createSession(tls, now = () => performance.now()) {
         if (message === 'restart') start();
         return;
       }
-      damageTick();
+      worldTick();
       if (!peer.health) return;
 
       // Movement is local. Only accept a position, never a client-provided item or count.
@@ -193,9 +204,9 @@ export function createSession(tls, now = () => performance.now()) {
       }
     }
   }, 15000);
-  const damageTimer = setInterval(damageTick, 250);
+  const worldTimer = setInterval(worldTick, 250);
   server.on('close', () => {
-    clearInterval(damageTimer);
+    clearInterval(worldTimer);
     clearInterval(heartbeat);
   });
   return server;

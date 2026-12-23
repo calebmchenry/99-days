@@ -24,6 +24,7 @@ var yaw := 0.0
 var pitch := -0.56
 var distance := 5.5
 var vertical_speed := 0.0
+var trees: Array = []
 var drops := {}
 var pickup_radius := 0.0
 var pickup_delay := 0.0
@@ -53,6 +54,7 @@ func _ready() -> void:
 	sun.directional_shadow_max_distance = 40
 	add_child(preload("res://campfire.gd").new())
 	_landscape()
+	_forest()
 	add_child(safe_ring)
 	safe_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	set_fire_tier(1)
@@ -99,6 +101,11 @@ func _physics_process(delta: float) -> void:
 		move = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	var ground := Vector2(player.position.x, player.position.z)
 	ground = (ground + move.rotated(-yaw) * 5 * delta).limit_length(reveal_radius - PLAYER_RADIUS)
+	for tree in trees:
+		var trunk := Vector2(tree.x, tree.z)
+		var offset := ground - trunk
+		if offset.length() < PLAYER_RADIUS + 0.32:
+			ground = trunk + offset.normalized() * (PLAYER_RADIUS + 0.32)
 	vertical_speed -= 17 * delta
 	var height := maxf(0, player.position.y + vertical_speed * delta)
 	if height == 0:
@@ -237,6 +244,29 @@ func set_fire_tier(tier: int) -> void:
 		_scatter(ring, rng, maxf(1.8, inner), inner + METERS_PER_TIER)
 	for i in rings.size():
 		rings[i].visible = i < fire_tier
+
+
+func _forest() -> void:
+	if trees.is_empty():
+		return
+	var trunks: Array[Transform3D] = []
+	var bark: Array[Color] = []
+	var crowns: Array[Transform3D] = []
+	var needles: Array[Color] = []
+	for tree in trees:
+		var base := Vector3(tree.x, 0, tree.z)
+		var height := 1.0 + 0.14 * sin(base.x + base.z)
+		trunks.append(Transform3D(Basis.IDENTITY, base + Vector3.UP * 1.4))
+		bark.append(Color("794831"))
+		for layer in 3:
+			var width := 1.65 - layer * 0.34
+			var center := base + Vector3.UP * (2.9 + layer * 0.94) * height
+			var shape := Basis(Vector3.UP, base.x + layer * 0.4)
+			shape = shape.scaled_local(Vector3(width, 2.55 * height, width))
+			crowns.append(Transform3D(shape, center))
+			needles.append(Color("175044").lerp(Color("589754"), layer * 0.42))
+	_batch(self, _cylinder(0.2, 0.32, 2.8), trunks, bark)
+	_batch(self, _cylinder(0, 1, 1), crowns, needles)
 
 
 func _landscape() -> void:

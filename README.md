@@ -30,9 +30,9 @@ This exports the single-threaded Web build to `build/web`, installs server depen
 1. Allow incoming connections on the laptop if prompted. Use a trusted network where devices can reach each other. The server listens on all IPv4 interfaces and anyone who can reach it can join.
 2. On each phone, open the printed **Network** URL for the laptop's Wi-Fi address. On the laptop you can use the **Laptop** URL.
 3. Godot requires a secure browser context. The server generates a self-signed development certificate under `build/tls`. Expect a certificate warning on first visit. Only proceed for your own verified laptop address. Devices that block exceptions need a trusted certificate.
-4. Tap **Join** on one device. That player becomes the lobby leader. Tap **Join** on the other device and check that both screens list both players. Only the leader should see **Start**.
+4. Tap **Join** on one device. That player becomes the lobby leader. Tap **Join** on the other device and check that both screens list both players. Only the leader should see the tree density selector and **Start**.
 5. Tap **Start** and check that both devices show **Day 1** with two players at camp. The shared clock starts at **3:00**.
-6. Walk toward the fire to pick up the floating log. Check that it disappears on both devices and only one Wood count increases. Try racing to the same stone.
+6. Walk toward a tree and pick up a floating log. Check that it disappears on both devices and only one Wood count increases. Try racing to the same stone.
 7. Watch for dusk in the last 20 seconds of the day. At nightfall, both screens should show **Night 1** and count down from **1:30**. Dawn fills the last 20 seconds of the night. **Day 2** starts 4 minutes and 30 seconds after Start.
 
 If the leader leaves before starting, the next player becomes leader. Late arrivals enter an active game immediately. A disconnected browser retries automatically with a new player number. Close all joined tabs to reset the session.
@@ -51,6 +51,12 @@ Stop the server with Ctrl+C. Use `make web` to rebuild while serving, then reloa
 Everyone starts with 100 HP. At night, standing outside the dotted campfire circle costs 5 HP per second. Step back inside to stop taking damage. Health carries over at sunrise.
 
 At zero HP you wait while surviving teammates play on. When nobody is left alive, everyone sees how many sunrises the team reached. Any player can tap **Restart** to put everyone back at Day 1 with full health and fresh supplies. **Quit** disconnects just that player and returns them to the title screen.
+
+## Trying different forests
+
+Before starting, choose **Sparse** (6 trees), **Normal** (12, the default), or **Dense** (18). These are targets for the starting clearing. The server keeps trunks at least 10 meters apart and outside the initial safe circle. Everyone gets the same layout, including late arrivals. Restart rolls a new forest at the same density. To switch densities, close all joined tabs and return to the lobby.
+
+Trees drop 1–3 logs each on Day 1. At sunrise, a tree drops another 1–3 only if all its previous wood has been collected. Try clearing one tree and leaving one log at another, then check both on Day 2.
 
 ## Gathering supplies
 

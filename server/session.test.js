@@ -47,6 +47,8 @@ test('one HTTPS port serves the Web export and runs a leader-controlled lobby', 
       expected.living = players.length;
       expected.inventory = { wood: 0, stone: 0 };
       expected.pickupRadius = 1.5;
+      expected.trees = actual.trees;
+      assert.equal(actual.trees.length, 12);
       expected.items = actual.items;
       assert.ok(actual.items.length > 0);
     }
@@ -81,7 +83,8 @@ test('one HTTPS port serves the Web export and runs a leader-controlled lobby', 
 
 test('nearby drops stack privately and can only be claimed once', { timeout: 5000 }, async t => {
   const tls = developmentTLS([]);
-  const server = createSession(tls);
+  let now = 0;
+  const server = createSession(tls, () => now);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
@@ -98,8 +101,10 @@ test('nearby drops stack privately and can only be claimed once', { timeout: 500
   await snapshot(first);
   const second = join();
   await Promise.all([snapshot(first), snapshot(second)]);
-  first.send('start');
-  const [initial] = await Promise.all([snapshot(first), snapshot(second)]);
+  first.send('start:sparse');
+  const [initial, shared] = await Promise.all([snapshot(first), snapshot(second)]);
+  assert.equal(initial.trees.length, 6);
+  assert.deepEqual(shared.trees, initial.trees);
   const logs = initial.items.filter(item => item.kind === 'wood');
   const stone = initial.items.find(item => item.kind === 'stone');
   const pickup = ({ x, z }) => JSON.stringify({ type: 'pickup', x, z });
@@ -115,6 +120,7 @@ test('nearby drops stack privately and can only be claimed once', { timeout: 500
   const [winner, other] = results[0].inventory.wood ? [first, second] : [second, first];
   const late = join();
   const [, , joined] = await Promise.all([snapshot(winner), snapshot(other), snapshot(late)]);
+  assert.deepEqual(joined.trees, initial.trees);
   assert.deepEqual(joined.items, remaining);
   assert.deepEqual(joined.inventory, { wood: 0, stone: 0 });
 
@@ -125,7 +131,22 @@ test('nearby drops stack privately and can only be claimed once', { timeout: 500
     assert.deepEqual(observer.inventory, { wood: 0, stone: 0 });
   }
   winner.close();
-  assert.deepEqual((await snapshot(other)).items, initial.items);
+  const pair = () => Promise.all([snapshot(other), snapshot(late)]);
+  assert.deepEqual((await pair())[0].items, initial.items);
+  const harvest = logs.filter(item => item.tree === 0);
+  for (const item of harvest) {
+    other.send(pickup(item));
+    await pair();
+  }
+  now = 270000;
+  const [day, observer] = await pair();
+  assert.deepEqual(day.items, observer.items);
+  assert.equal(day.inventory.wood, harvest.length);
+  assert.deepEqual(day.items.filter(item => item.tree !== 0),
+    initial.items.filter(item => item.tree !== 0));
+  const fresh = day.items.filter(item => item.tree === 0);
+  assert.ok(fresh.length >= 1 && fresh.length <= 3);
+  assert.ok(fresh.every(item => item.id >= initial.items.length));
 });
 
 test('night damage, team loss and a fresh shared restart', { timeout: 5000 }, async t => {
@@ -156,7 +177,8 @@ test('night damage, team loss and a fresh shared restart', { timeout: 5000 }, as
   await both();
   first.send('start');
   const [initial] = await both();
-  first.send(JSON.stringify({ type: 'pickup', x: 1.2, z: 2.6 }));
+  const log = initial.items.find(item => item.kind === 'wood');
+  first.send(JSON.stringify({ type: 'pickup', x: log.x, z: log.z }));
   await both();
   await position(first, 11);
   await position(second, 10);
@@ -193,7 +215,8 @@ test('night damage, team loss and a fresh shared restart', { timeout: 5000 }, as
     assert.equal(fresh.elapsedMs, 0);
     assert.equal(fresh.health, 100);
     assert.equal(fresh.living, 2);
-    assert.deepEqual(fresh.items, initial.items);
+    assert.notDeepEqual(fresh.trees, initial.trees);
+    assert.ok(fresh.items.some(item => item.kind === 'wood'));
     assert.deepEqual(fresh.inventory, initial.inventory);
   }
   first.close();
