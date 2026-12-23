@@ -54,9 +54,9 @@ At zero HP you wait while surviving teammates play on. When nobody is left alive
 
 ## Gathering supplies
 
-Walk within 1.5 meters of floating wood or stone to collect it automatically. The two slots at the bottom show your personal stacks. The server checks the reported ground position and awards each item once. Leaving returns your items to their original spots. Reconnecting starts you with empty slots. Items cannot be spent yet.
+Walk within 1.5 meters of floating wood or stone to collect it automatically. The eight inventory slots start empty. Each new resource fills the next slot, and repeat pickups stack there. The server checks the reported ground position and awards each item once. Leaving returns your items to their original spots. Reconnecting starts you with empty slots. Items cannot be spent yet.
 
-The campfire sits at the center of a flat clearing. A dotted circle marks the safe area at 5 meters from the fire, growing by 1 meter per tier. Fog hides the terrain beyond the fire’s reach and stops players even when jumping. Sessions start at tier 1. Upgrading is still unimplemented. To preview a larger clearing, change the game tier in `server/session.js` and restart the server. The prototype radii in `clearing.gd` are 30, 60, and 90 meters.
+The campfire sits at the center of a flat clearing. A dotted circle marks the safe area at 10 meters from the fire, growing by 1 meter per tier. Fog hides the terrain beyond the fire’s reach and stops players even when jumping. Sessions start at tier 1. Upgrading is still unimplemented. To preview a larger clearing, change the game tier in `server/session.js` and restart the server. The prototype radii in `clearing.gd` are 30, 60, and 90 meters.
 
 Each browser controls its own pill locally. The server tracks the lobby, player health, remaining pickups, and clock. Other players’ positions are not yet synchronized.
 

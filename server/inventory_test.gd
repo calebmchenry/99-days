@@ -13,7 +13,7 @@ func _initialize() -> void:
 	var requests := []
 	world.pickup_requested.connect(func(pos): requests.append(pos))
 	world._physics_process(0.1)
-	if not requests.is_empty() or world.drops.size() != 2:
+	if not world.controls.slots.is_empty() or not requests.is_empty() or world.drops.size() != 2:
 		printerr("Spawn should be outside pickup range")
 		quit(1)
 		return
@@ -29,6 +29,13 @@ func _initialize() -> void:
 	await process_frame
 	if world.drops.keys() != [1] or world.controls.inventory.wood != 1 or world.controls.pickup_text != "+1 Wood":
 		printerr("Confirmation should remove the log and update the HUD")
+		quit(1)
+		return
+	world.controls.set_inventory({"wood": 0, "stone": 0})
+	world.controls.set_inventory({"wood": 0, "stone": 1})
+	world.controls.set_inventory({"wood": 1, "stone": 2})
+	if world.controls.SLOT_COUNT != 8 or world.controls.slots != ["stone", "wood"]:
+		printerr("Stacks should fill eight available slots in pickup order")
 		quit(1)
 		return
 	quit()

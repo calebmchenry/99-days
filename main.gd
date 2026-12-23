@@ -214,15 +214,25 @@ func _show_session(data: Dictionary) -> void:
 
 func _draw() -> void:
 	if phase == "game" and health > 0:
-		draw_set_transform(Vector2(size.x / 2, 0))
-		_center_text(heading + "  ·  " + countdown, 30, 19, Color("fff1d6"))
-		_center_text("Fire tier %d  ·  %s" % [clearing.fire_tier if clearing else 1, detail], 51, 15, Color.WHITE)
-		draw_rect(Rect2(-82, 60, 164, 22), Color("10232b"))
+		draw_set_transform(Vector2(96, 14))
+		draw_rect(Rect2(-82, 0, 164, 22), Color("10232b"))
 		var low := health <= 30
-		draw_rect(Rect2(-80, 62, 1.6 * health, 18), Color("c63c36" if low else "26765c"))
-		_center_text("%d / 100 HP" % health, 76, 14, Color.WHITE)
+		draw_rect(Rect2(-80, 2, 1.6 * health, 18), Color("c63c36" if low else "26765c"))
+		_center_text("%d / 100 HP" % health, 16, 14, Color.WHITE)
+
+		var timer := heading + "  ·  " + countdown
+		var font := ThemeDB.fallback_font
+		var font_size := 19
+		while font.get_string_size(timer, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > size.x - 204:
+			font_size -= 1
+		var width := font.get_string_size(timer, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		draw_set_transform(Vector2(size.x - 14 - width / 2, 0))
+		_center_text(timer, 31, font_size, Color("fff1d6"))
+
+		draw_set_transform(Vector2(size.x / 2, 0))
+		_center_text("Fire tier %d  ·  %s" % [clearing.fire_tier if clearing else 1, detail], 57 if size.x < 720 else 30, 15, Color.WHITE)
 		if clearing and clearing.exposed and is_night:
-			_center_text("Return to the fire!", 103, 17, Color("ffb456"))
+			_center_text("Return to the fire!", 82, 17, Color("ffb456"))
 		return
 	var sky := Color("10232b")
 	draw_rect(Rect2(Vector2.ZERO, size), sky)

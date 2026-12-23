@@ -6,7 +6,7 @@ signal pickup_requested(ground: Vector2)
 
 const METERS_PER_TIER := 30.0
 const MAX_TIER := 3
-const START_SAFE_RADIUS := 5.0
+const START_SAFE_RADIUS := 10.0
 const PLAYER_RADIUS := 0.43
 var fire_tier := 1
 var reveal_radius := METERS_PER_TIER

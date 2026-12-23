@@ -158,15 +158,15 @@ test('night damage, team loss and a fresh shared restart', { timeout: 5000 }, as
   const [initial] = await both();
   first.send(JSON.stringify({ type: 'pickup', x: 1.2, z: 2.6 }));
   await both();
-  await position(first, 6);
-  await position(second, 5);
+  await position(first, 11);
+  await position(second, 10);
   now = 181000;
   const [hurt, safe] = await both();
   assert.equal(hurt.health, 95);
   assert.equal(safe.health, 100);
   await position(first, 4);
   now = 191000;
-  await position(first, 6);
+  await position(first, 11);
   now = 210000;
   const [dead, survivor] = await both();
   assert.equal(dead.health, 0);
@@ -175,7 +175,7 @@ test('night damage, team loss and a fresh shared restart', { timeout: 5000 }, as
   first.send('restart');
   first.send(JSON.stringify({ type: 'pickup', x: 2.4, z: 4 }));
   now = 270000;
-  await position(second, 6);
+  await position(second, 11);
   now = 470000;
   for (const result of await both()) {
     assert.equal(result.phase, 'lost');
@@ -198,7 +198,7 @@ test('night damage, team loss and a fresh shared restart', { timeout: 5000 }, as
   }
   first.close();
   assert.equal((await snapshot(second)).living, 1);
-  await position(second, 6);
+  await position(second, 11);
   now += 280000;
   assert.equal((await snapshot(second)).daysSurvived, 0);
 });

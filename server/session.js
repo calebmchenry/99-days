@@ -8,7 +8,7 @@ const daySeconds = 180;
 const nightSeconds = 90;
 const cycleSeconds = daySeconds + nightSeconds;
 const fireTier = 1;
-const safeRadius = 5 + fireTier - 1;
+const safeRadius = 10 + fireTier - 1;
 
 // Count completed nighttime seconds even when a timer runs late.
 function nightTicks(seconds) {

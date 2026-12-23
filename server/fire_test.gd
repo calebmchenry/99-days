@@ -24,12 +24,12 @@ func _initialize() -> void:
 		game._show_session(session)
 		var dots: MultiMesh = world.safe_ring.multimesh
 		check(dots.instance_count > 0, "Safe area must be marked")
-		check(world.safe_radius == 5.0 + tier - 1, "Safe radius grows one meter per tier")
+		check(world.safe_radius == 10.0 + tier - 1, "Safe radius grows one meter per tier")
 		# The headless dummy renderer does not store instance transforms.
 		if DisplayServer.get_name() != "headless":
 			for i in dots.instance_count:
 				var pos := dots.get_instance_transform(i).origin
-				check(is_equal_approx(Vector2(pos.x, pos.z).length(), 5.0 + tier - 1), "Safe ring radius")
+				check(is_equal_approx(Vector2(pos.x, pos.z).length(), 10.0 + tier - 1), "Safe ring radius")
 		var radius: float = world.reveal_radius
 		check(radius == previous + 30.0, "Each tier must add 30 meters")
 		check(world.rings.size() == tier, "Build each ring on first reveal")

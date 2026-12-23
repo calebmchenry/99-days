@@ -6,6 +6,8 @@ signal jump
 
 const STICK_RADIUS := 54.0
 const JUMP_RADIUS := 39.0
+const SLOT_COUNT := 8
+const COMPACT_WIDTH := 640
 const MOUSE := -2
 
 var stick_center := Vector2(84, 316)
@@ -14,6 +16,7 @@ var movement := Vector2.ZERO
 var stick_id := -1
 var jump_id := -1
 var camera_fingers := {}
+var slots: Array[String] = []
 var inventory := {"wood": 0, "stone": 0}
 var pickup_text := ""
 var pickup_timer := Timer.new()
@@ -32,8 +35,9 @@ func _ready() -> void:
 
 
 func _layout() -> void:
-	stick_center = Vector2(84, size.y - 84)
-	jump_center = Vector2(size.x - 69, size.y - 84)
+	var control_y := size.y - (140 if size.x < COMPACT_WIDTH else 84)
+	stick_center = Vector2(84, control_y)
+	jump_center = Vector2(size.x - 69, control_y)
 	_reset()
 
 
@@ -122,8 +126,11 @@ func _draw() -> void:
 
 func set_inventory(counts: Dictionary) -> void:
 	var gains := PackedStringArray()
-	for kind in inventory:
-		var gained := int(counts[kind]) - int(inventory[kind])
+	slots = slots.filter(func(kind): return counts.get(kind, 0) > 0)
+	for kind in counts:
+		if counts[kind] > 0 and kind not in slots and slots.size() < SLOT_COUNT:
+			slots.append(kind)
+		var gained := int(counts[kind]) - int(inventory.get(kind, 0))
 		if gained > 0:
 			gains.append("+%d %s" % [gained, kind.capitalize()])
 	inventory = counts
@@ -141,13 +148,20 @@ func _draw_inventory() -> void:
 		draw_set_transform(center)
 		draw_string_outline(font, Vector2(-85, -88), pickup_text, HORIZONTAL_ALIGNMENT_CENTER, 170, 16, 5, Color("10232b"))
 		draw_string(font, Vector2(-85, -88), pickup_text, HORIZONTAL_ALIGNMENT_CENTER, 170, 16, cream)
-	for kind in ["wood", "stone"]:
-		var wood: bool = kind == "wood"
-		draw_set_transform(center + Vector2(-31 if wood else 31, 0))
+	var margin := 12 if size.x < COMPACT_WIDTH else 150
+	var spacing := minf(62, (size.x - 2 * margin) / SLOT_COUNT)
+	var scale_factor := Vector2.ONE * (spacing / 62)
+	for i in SLOT_COUNT:
+		var offset := (i - (SLOT_COUNT - 1) / 2.0) * spacing
+		draw_set_transform(center + Vector2(offset, 0), 0, scale_factor)
 		var slot := Rect2(-28, -28, 56, 56)
 		draw_rect(slot, Color("10232bdb"))
-		draw_rect(slot, Color("ffb456") if inventory[kind] else Color("fff1d680"), false, 2)
-		if wood:
+		var occupied := i < slots.size()
+		draw_rect(slot, Color("ffb456") if occupied else Color("fff1d680"), false, 2)
+		if not occupied:
+			continue
+		var kind := slots[i]
+		if kind == "wood":
 			draw_line(Vector2(-16, -4), Vector2(-3, -15), Color("ba6235"), 12)
 			draw_circle(Vector2(-16, -4), 6, Color("ffce78"))
 			draw_circle(Vector2(-16, -4), 3, Color("ba6235"))

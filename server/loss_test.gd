@@ -19,12 +19,13 @@ func _initialize() -> void:
 	world.set_physics_process(false)
 	var crossings := []
 	world.safety_changed.connect(func(pos): crossings.append(pos))
+	world.player.position.z = 10
 	world.controls.movement = Vector2.DOWN
 	world._physics_process(0.2)
 	world._physics_process(0.2)
 	world.controls.movement = Vector2.UP
 	world._physics_process(0.4)
-	check(crossings == [Vector2(0, 6), Vector2(0, 5)], "Report only safe ring crossings")
+	check(crossings == [Vector2(0, 11), Vector2(0, 10)], "Report only safe ring crossings")
 	session.health = 25
 	game._show_session(session)
 	check(game.health == 25 and game.clearing == world, "Damage should preserve the world")
