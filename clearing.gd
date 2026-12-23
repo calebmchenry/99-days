@@ -5,7 +5,7 @@ signal safety_changed(ground: Vector2)
 signal pickup_requested(ground: Vector2)
 
 const METERS_PER_TIER := 30.0
-const MAX_TIER := 3
+const MAX_TIER := 5
 const START_SAFE_RADIUS := 10.0
 const PLAYER_RADIUS := 0.43
 var fire_tier := 1
@@ -28,6 +28,11 @@ var pitch := -0.56
 var distance := 5.5
 var vertical_speed := 0.0
 var trees: Array = []
+var animals := {}
+var destinations := {}
+var threat := ""
+var items_in_world: Array = []
+var drop_center := Vector2.ZERO
 var drops := {}
 var pickup_radius := 0.0
 var pickup_delay := 0.0
@@ -124,13 +129,30 @@ func _physics_process(delta: float) -> void:
 		safety_changed.emit(ground)
 	_follow()
 	shop.track(ground, yaw, reveal_radius)
+	if ground.distance_squared_to(drop_center) > 25:
+		_refresh_drops(ground)
 	_update_drops(ground, delta)
+	for id in animals:
+		var body: Node3D = animals[id]
+		var goal: Vector3 = destinations[id]
+		if body.position.distance_squared_to(goal) > 0.0001:
+			body.look_at(goal)
+			body.position = body.position.move_toward(goal, 4.5 * delta)
 
 
 func sync_items(items: Array, radius: float) -> void:
 	pickup_radius = radius
+	items_in_world = items
+	_refresh_drops(Vector2(player.position.x, player.position.z))
+
+
+# Keep all markers for the map, but only animate nearby supplies.
+func _refresh_drops(ground: Vector2) -> void:
+	drop_center = ground
 	var remaining := {}
-	for item in items:
+	for item in items_in_world:
+		if ground.distance_squared_to(Vector2(item.x, item.z)) > 30 * 30:
+			continue
 		var id := int(item.id)
 		if not drops.has(id):
 			var drop := _make_drop(item.kind)
@@ -232,17 +254,18 @@ func _update_safe_ring() -> void:
 	safe_ring.multimesh = dots
 
 
-func set_fire_tier(tier: int) -> void:
+func set_fire_tier(tier: int, map_tier := 0) -> void:
 	tier = clampi(tier, 1, MAX_TIER)
-	if tier == fire_tier and safe_ring.multimesh:
+	map_tier = clampi(map_tier, tier, MAX_TIER)
+	if tier == fire_tier and reveal_radius == map_tier * METERS_PER_TIER and safe_ring.multimesh:
 		return
 	fire_tier = tier
 	safe_radius = START_SAFE_RADIUS + (fire_tier - 1)
 	_update_safe_ring()
-	reveal_radius = METERS_PER_TIER * fire_tier
+	reveal_radius = METERS_PER_TIER * map_tier
 	fog.set_shader_parameter("radius", reveal_radius)
 	# Build scenery only when its ring is first revealed.
-	while rings.size() < fire_tier:
+	while rings.size() < map_tier:
 		var inner := rings.size() * METERS_PER_TIER
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 99 + rings.size()
@@ -251,7 +274,7 @@ func set_fire_tier(tier: int) -> void:
 		rings.append(ring)
 		_scatter(ring, rng, maxf(1.8, inner), inner + METERS_PER_TIER)
 	for i in rings.size():
-		rings[i].visible = i < fire_tier
+		rings[i].visible = i < map_tier
 
 
 func _forest() -> void:
@@ -353,3 +376,55 @@ func sync_workbench(data: Dictionary) -> void:
 		_box(bed, Vector3(1.3, 0.32, 2.2), Vector3.UP * 0.16, "773d24")
 		_box(bed, Vector3(1.2, 0.23, 2.1), Vector3.UP * 0.43, "309a90")
 		_box(bed, Vector3(1, 0.15, 0.46), Vector3(0, 0.6, -0.72), "fff1d6")
+
+
+func sync_animals(snapshot: Array) -> void:
+	threat = ""
+	destinations.clear()
+	for animal in snapshot:
+		var id := int(animal.id)
+		var goal := Vector3(animal.x, 0, animal.z)
+		destinations[id] = goal
+		if not animals.has(id):
+			var body := _animal(animal.kind == "bear")
+			add_child(body)
+			body.position = goal
+			body.rotation.y = id * 2.4
+			animals[id] = body
+		if animal.chasing:
+			if threat != "Bear":
+				threat = animal.kind.capitalize()
+			var body: Node3D = animals[id]
+			var target := Vector3(player.position.x, 0, player.position.z)
+			if body.position.distance_squared_to(target) > 0.01:
+				body.look_at(target)
+	for id in animals.keys():
+		if not destinations.has(id):
+			animals[id].queue_free()
+			animals.erase(id)
+
+
+func _animal(bear: bool) -> Node3D:
+	var body := Node3D.new()
+	var fur := "78432b" if bear else "56647a"
+	var muzzle := "d79a61" if bear else "dce4ea"
+	if bear:
+		body.scale = Vector3(1.65, 1.45, 1.4)
+	else:
+		_box(body, Vector3(0.17, 0.18, 0.65), Vector3(0, 0.69, 0.81), fur)
+		body.get_child(0).rotation.x = 0.5
+	_box(body, Vector3(0.62, 0.68 if bear else 0.5, 1.24), Vector3(0, 0.69, 0), fur)
+	_box(body, Vector3(0.55, 0.51, 0.52), Vector3(0, 0.99, -0.58), fur)
+	_box(body, Vector3(0.33, 0.22, 0.31), Vector3(0, 0.9, -0.92), muzzle)
+	_box(body, Vector3(0.17, 0.12, 0.08), Vector3(0, 0.97, -1.07), "201c25")
+	for side in [-1, 1]:
+		var x: float = side * 0.19
+		for z in [-0.42, 0.42]:
+			_box(body, Vector3(0.19, 0.54, 0.21), Vector3(x, 0.27, z), fur)
+		if bear:
+			_box(body, Vector3(0.16, 0.16, 0.15), Vector3(x, 1.28, -0.56), fur)
+		else:
+			_mesh(body, _cylinder(0, 0.15, 0.32, 4), Vector3(x, 1.36, -0.57), Color(fur))
+		_box(body, Vector3(0.09, 0.065, 0.04), Vector3(x, 1.09, -0.85), "ffad32")
+		body.get_child(-1).material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return body

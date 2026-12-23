@@ -148,8 +148,9 @@ func _draw() -> void:
 		draw_circle(Vector2.ZERO, 49, Color("10232beb"))
 		draw_arc(Vector2.ZERO, 49, 0, TAU, 64, Color("b6e6d5"), 2, true)
 		var scale_factor := 46.0 / map_radius
+		var marker_radius := clampf(scale_factor * 1.5, 0.8, 2.0)
 		for item in markers:
 			var tint := Color("ffce78") if item.kind == "wood" else Color("bbcdeb")
-			draw_circle(Vector2(item.x, item.z) * scale_factor, 2, tint)
+			draw_circle(Vector2(item.x, item.z) * scale_factor, marker_radius, tint)
 		draw_circle(Vector2.ZERO, 4, Color("ff702e"))
 		draw_circle(player * scale_factor, 3.5, Color("52ffbf"))

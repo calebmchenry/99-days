@@ -56,9 +56,23 @@ At zero HP you wait while surviving teammates play on. When nobody is left alive
 
 ## Forests
 
-Each run starts with 18 randomly placed trees. The server keeps trunks at least 10 meters apart and outside the initial safe circle. Everyone gets the same layout, including late arrivals. Restart generates a new forest.
+Each run starts with 450 randomly placed trees. The server keeps trunks at least 10 meters apart and outside the initial safe circle. Everyone gets the same layout, including late arrivals. Restart generates a new forest.
 
 Trees drop 1–3 logs each on Day 1. At sunrise, a tree drops another 1–3 only if all its previous wood has been collected. Try clearing one tree and leaving one log at another, then check both on Day 2.
+
+## Wildlife
+
+All five forest tiers are open from the start. Wolves and bears hunt day and night. Animal density increases with distance from camp, even after accounting for the larger outer rings.
+
+| Forest tier | Distance from camp | Wolves | Bears |
+| --- | --- | ---: | ---: |
+| 1 | 0–30 m | 0 | 0 |
+| 2 | 30–60 m | 4 | 0 |
+| 3 | 60–90 m | 10 | 0 |
+| 4 | 90–120 m | 14 | 7 |
+| 5 | 120–150 m | 9 | 27 |
+
+Animals chase the nearest living player within 10 meters and turn back if drawn more than 15 meters from home. Run at full speed toward camp to escape. Bears stop chasing inside 90 meters and wolves stop inside 30 meters. A wolf bite costs 10 HP and a bear hit costs 25 HP. Each animal can hit once every 1.5 seconds. Night exposure still applies.
 
 ## Gathering supplies
 
@@ -79,9 +93,9 @@ Walk within 3 meters of the table beside spawn and tap **Workbench**. Scroll to 
 
 ## Campfire
 
-The campfire sits at the center of a flat clearing. A dotted circle marks the safe area at 10 meters from the fire, growing by 1 meter per tier. Fog hides the terrain beyond the fire’s reach and stops players even when jumping. Sessions start at tier 1. Campfire upgrades are still unimplemented. To preview a larger clearing, change the game tier in `server/session.js` and restart the server. The prototype radii in `clearing.gd` are 30, 60, and 90 meters.
+The dotted circle marks the campfire’s 10-meter safe area. The fire stays at tier 1 until campfire upgrades are implemented. Forest tiers measure distance independently of fire upgrades. Fog stops players at 150 meters, even when jumping.
 
-Each browser controls its own pill locally. The server tracks the lobby, player health, remaining pickups, and clock. Other players’ positions are not yet synchronized.
+Each browser controls its own pill locally. The server tracks player positions for wildlife and exposure, but other players’ pills are not yet visible.
 
 ## First playable milestone
 

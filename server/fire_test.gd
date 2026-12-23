@@ -45,4 +45,20 @@ func _initialize() -> void:
 		check(world.player.position.y > 0, "Jump at edge")
 		check(is_equal_approx(world.player.position.slide(Vector3.UP).length(), feet.length()), "Cannot jump past fog")
 		previous = radius
+	session.fireTier = 1
+	session.mapTier = 5
+	game._show_session(session)
+	check(world.reveal_radius == 150 and world.safe_radius == 10, "Open forest preserves camp safety")
+	var wolf := {"id": 0, "kind": "wolf", "x": 100, "z": 1, "chasing": false}
+	var bear := {"id": 1, "kind": "bear", "x": 103, "z": 3, "chasing": true}
+	world.sync_animals([wolf, bear])
+	check(world.animals.size() == 2 and world.threat == "Bear", "Warn about the pursuing animal")
+	check(world.animals[1].scale.x > world.animals[0].scale.x, "Bears are larger")
+	wolf.x = 101
+	world.sync_animals([wolf])
+	world._physics_process(0.1)
+	check(world.animals[0].position.x > 100 and world.animals[0].position.x < 101, "Smooth pursuit")
+	check(world.animals.size() == 1 and world.threat == "", "Clear warning after escape")
+	world.sync_animals([])
+	check(world.animals.is_empty(), "Remove distant animals")
 	quit(1 if failed else 0)

@@ -43,13 +43,14 @@ test('one HTTPS port serves the Web export and runs a leader-controlled lobby', 
     if (phase === 'game') {
       expected.elapsedMs = now - 5000;
       expected.fireTier = 1;
+      expected.mapTier = 5;
       expected.health = 100;
       expected.living = players.length;
       expected.inventory = { wood: 0, stone: 0 };
       expected.pickupRadius = 1.5;
       expected.workbench = { x: -2, z: 3.5, radius: 3, tier: 1, built: [], recipes: actual.workbench.recipes };
       expected.trees = actual.trees;
-      assert.equal(actual.trees.length, 18);
+      assert.equal(actual.trees.length, 450);
       expected.items = actual.items;
       assert.ok(actual.items.length > 0);
     }
@@ -104,7 +105,7 @@ test('nearby drops stack privately and can only be claimed once', { timeout: 500
   await Promise.all([snapshot(first), snapshot(second)]);
   first.send('start');
   const [initial, shared] = await Promise.all([snapshot(first), snapshot(second)]);
-  assert.equal(initial.trees.length, 18);
+  assert.equal(initial.trees.length, 450);
   assert.deepEqual(shared.trees, initial.trees);
   const logs = initial.items.filter(item => item.kind === 'wood');
   const stone = initial.items.find(item => item.kind === 'stone');
@@ -247,7 +248,7 @@ test('night damage, team loss and a fresh shared restart', { timeout: 5000 }, as
     assert.equal(fresh.elapsedMs, 0);
     assert.equal(fresh.health, 100);
     assert.equal(fresh.living, 2);
-    assert.equal(fresh.trees.length, 18);
+    assert.equal(fresh.trees.length, 450);
     assert.notDeepEqual(fresh.trees, initial.trees);
     assert.ok(fresh.items.some(item => item.kind === 'wood'));
     assert.deepEqual(fresh.inventory, initial.inventory);
@@ -399,4 +400,37 @@ test('a phone resumes at safety with its own supplies until the grace period exp
   const newcomer = await snapshot(join(token));
   assert.notEqual(newcomer.id, id);
   assert.equal(newcomer.inventory.stone, 0);
+});
+
+test('wildlife attacks by day and stacks with night exposure', { timeout: 5000 }, async t => {
+  const tls = developmentTLS([]);
+  let now = 0;
+  const home = { x: 42, z: 0 };
+  const server = createSession(tls, () => now, () => [
+    { id: 0, kind: 'wolf', home, ...home, nextHit: 0 },
+  ]);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const peer = new WebSocket('wss://127.0.0.1:' + server.address().port + '/session', { ca: tls.cert });
+  t.after(() => {
+    peer.terminate();
+    server.close();
+  });
+  const packets = [];
+  peer.on('message', data => packets.push(JSON.parse(data)));
+  async function next() {
+    if (!packets.length) await once(peer, 'message');
+    return packets.shift();
+  }
+  await next();
+  peer.send('start');
+  assert.equal((await next()).health, 100);
+  peer.send(JSON.stringify({ type: 'position', ...home }));
+  assert.equal((await next()).health, 90);
+  assert.deepEqual((await next()).animals, [{ id: 0, kind: 'wolf', ...home, chasing: true }]);
+  now = 181000;
+  assert.equal((await next()).health, 85);
+  assert.equal((await next()).health, 75);
+  peer.send(JSON.stringify({ type: 'position', x: 0, z: 5 }));
+  assert.deepEqual((await next()).animals, []);
 });

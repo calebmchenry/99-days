@@ -8,6 +8,7 @@ const WARNING_MS := 20000
 
 var start_ticks := 0
 var next_update := 0
+var next_position := 0
 var is_night := false
 var daylight := 0.0
 var countdown := ""
@@ -111,6 +112,7 @@ func _connect_session() -> void:
 	retry_at = -1
 	connection_deadline = Time.get_ticks_msec() + 15000
 	socket = WebSocketPeer.new()
+	socket.inbound_buffer_size = 2 * 1024 * 1024
 	socket.connect_to_url(endpoint + "?resume=" + resume_token)
 
 
@@ -142,6 +144,9 @@ func _process(_delta: float) -> void:
 				connection_deadline = now + 15000
 				if data.get("type") == "session":
 					_show_session(data)
+				elif data.get("type") == "wildlife" and clearing:
+					clearing.sync_animals(data.animals)
+					queue_redraw()
 				if data.has("elapsedMs"):
 					start_ticks = Time.get_ticks_msec() - int(data.elapsedMs)
 					next_update = 0
@@ -152,6 +157,10 @@ func _process(_delta: float) -> void:
 		return
 	if phase == "game" and health > 0:
 		var ticks := Time.get_ticks_msec()
+		if clearing and ticks >= next_position:
+			next_position = ticks + 100
+			var pos := clearing.player.position
+			_send_position("position", Vector2(pos.x, pos.z))
 		if ticks >= next_update:
 			next_update = ticks + _update_cycle(ticks - start_ticks)
 
@@ -260,7 +269,7 @@ func _show_session(data: Dictionary) -> void:
 		if data.has("items"):
 			clearing.sync_items(data.items, data.pickupRadius)
 			clearing.controls.set_inventory(data.inventory, data.get("workbench", {}).get("built", []))
-		clearing.set_fire_tier(int(data.get("fireTier", 1)))
+		clearing.set_fire_tier(int(data.get("fireTier", 1)), int(data.get("mapTier", 0)))
 		var count := int(data.get("living", data.players.size()))
 		detail = "1 survivor online" if count == 1 else "%d survivors online" % count
 	_layout()
@@ -292,11 +301,18 @@ func _draw() -> void:
 		_center_text(timer, 31, font_size, Color("fff1d6"))
 
 		draw_set_transform(Vector2(size.x / 2, 0))
-		_center_text("Fire tier %d  ·  %s" % [clearing.fire_tier if clearing else 1, detail], 57 if size.x < 720 else 30, 15, Color.WHITE)
+		var location := "Fire tier %d" % (clearing.fire_tier if clearing else 1)
+		if clearing and clearing.exposed:
+			var pos := clearing.player.position
+			var tier := 1 + floori(Vector2(pos.x, pos.z).length() / clearing.METERS_PER_TIER)
+			location = "Forest tier %d" % tier
+		_center_text("%s  ·  %s" % [location, detail], 57 if size.x < 720 else 30, 15, Color.WHITE)
 		var status := _connection_status()
 		if not status.is_empty():
 			_center_text(status, 106 if size.x < 720 else 57, 16, Color("b6e6d5"))
-		if clearing and clearing.exposed and is_night:
+		if clearing and not clearing.threat.is_empty():
+			_center_text("%s chasing you! Run toward camp!" % clearing.threat, 82, 17, Color("ffb456"))
+		elif clearing and clearing.exposed and is_night:
 			_center_text("Return to the fire!", 82, 17, Color("ffb456"))
 		return
 	var sky := Color("10232b")

@@ -1,3 +1,4 @@
+import { mapTier, spawnAnimals, stepAnimals, nearbyAnimals } from './wildlife.js';
 import { generateTrees, dropWood } from './forest.js';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:https';
@@ -61,7 +62,7 @@ function serveGame(req, res) {
   res.on('close', () => stream.destroy());
 }
 
-export function createSession(tls, now = () => performance.now()) {
+export function createSession(tls, now = () => performance.now(), populate = spawnAnimals) {
   const server = createServer(tls, serveGame);
   const room = new WebSocketServer({
     server, path: '/session', maxPayload: 4096,
@@ -94,6 +95,8 @@ export function createSession(tls, now = () => performance.now()) {
   let daysSurvived = null;
   let lastTick = 0;
   let trees = [];
+  let animals = [];
+  let lastMove = 0;
   let drops = [];
   const built = new Set();
   const tier = () => built.has('upgrade') ? 2 : 1;
@@ -102,9 +105,16 @@ export function createSession(tls, now = () => performance.now()) {
   const owners = new Map();
   const pickupLocks = new Map();
 
+  function spawnPlayer(peer) {
+    peer.x = 0;
+    peer.z = 5;
+    peer.lastWildlife = null;
+    peer.exposed = false;
+  }
+
   function resetPlayer(peer) {
     peer.health = 100;
-    peer.exposed = false;
+    spawnPlayer(peer);
   }
 
   function start() {
@@ -114,7 +124,9 @@ export function createSession(tls, now = () => performance.now()) {
     built.clear();
     owners.clear();
     pickupLocks.clear();
-    trees = generateTrees(fireTier);
+    trees = generateTrees(mapTier);
+    animals = populate(trees);
+    lastMove = startedAt;
     drops = [...stones];
     dropWood(trees, drops, owners);
     for (const peer of participants) {
@@ -200,7 +212,7 @@ export function createSession(tls, now = () => performance.now()) {
           ...(peer.token && { token: peer.token }),
           ...(offline.length && { offline }),
           ...(items && {
-            trees, fireTier, health: peer.health, living,
+            trees, fireTier, mapTier, health: peer.health, living,
             workbench: { ...bench, recipes, tier: tier(), built: [...built] },
           }),
           ...(phase === 'lost' && { daysSurvived }),
@@ -217,7 +229,7 @@ export function createSession(tls, now = () => performance.now()) {
     if (peer) {
       // A phone may reconnect before the old connection misses its next ping.
       peer.socket?.terminate();
-      peer.exposed = false;
+      spawnPlayer(peer);
     } else {
       peer = { id: nextId++, token: resume ? randomUUID() : undefined };
       resetPlayer(peer);
@@ -250,11 +262,14 @@ export function createSession(tls, now = () => performance.now()) {
       if (!Number.isFinite(x) || !Number.isFinite(z)) return;
       if (request.type === 'craft') return craft(peer, request.id, x, z);
       if (request.type === 'position') {
+        if (Math.hypot(x, z) > mapTier * 30) return;
+        peer.x = x;
+        peer.z = z;
         peer.exposed = Math.hypot(x, z) > safeRadius;
         return;
       }
       if (request.type === 'drop') {
-        if (Math.hypot(x, z) > fireTier * 30) return;
+        if (Math.hypot(x, z) > mapTier * 30) return;
         for (const [id, owner] of owners) {
           if (owner !== peer || drops[id].kind !== request.kind) continue;
           owners.delete(id);
@@ -305,9 +320,28 @@ export function createSession(tls, now = () => performance.now()) {
       }
     }
   }, 5000);
+
+  function wildlifeTick() {
+    if (startedAt === null || daysSurvived !== null) return;
+    const time = now();
+    const players = [...participants].filter(p => p.health && p.socket?.readyState === WebSocket.OPEN);
+    const damaged = stepAnimals(animals, players, time, Math.min(0.25, (time - lastMove) / 1000));
+    lastMove = time;
+    if (damaged) publish();
+    for (const player of players) {
+      if (!player.health) continue;
+      const nearby = nearbyAnimals(animals, player);
+      if (!nearby.length && !player.lastWildlife) continue;
+      const packet = JSON.stringify({ type: 'wildlife', animals: nearby });
+      if (packet !== player.lastWildlife) player.socket.send(packet);
+      player.lastWildlife = nearby.length ? packet : null;
+    }
+  }
+
   const worldTimer = setInterval(() => {
     expireOffline();
     worldTick();
+    wildlifeTick();
   }, 250);
   server.on('close', () => {
     clearInterval(worldTimer);
