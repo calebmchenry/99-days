@@ -539,3 +539,86 @@ test('both phones see the same night deer and only its target gets a warning', {
   now = 270000;
   assert.deepEqual(await wildlife(first), []);
 });
+
+test('only bodies carried and dropped inside camp revive at sunrise', { timeout: 5000 }, async t => {
+  const tls = developmentTLS([]);
+  let now = 0;
+  const server = createSession(tls, () => now, () => []);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  async function join() {
+    const socket = new WebSocket('wss://127.0.0.1:' + server.address().port + '/session', { ca: tls.cert });
+    t.after(() => socket.terminate());
+    socket.on('message', data => {
+      const packet = JSON.parse(data);
+      if (packet.type === 'session') socket.state = packet;
+    });
+    await once(socket, 'message');
+    return socket;
+  }
+  async function send(socket, type, z) {
+    socket.send(type === 'start' ? type : JSON.stringify({ type, x: 0, z, kind: 'body' }));
+    socket.ping();
+    await once(socket, 'pong');
+  }
+  const fallen = await join();
+  const helper = await join();
+  const bodies = () => helper.state.items.filter(item => item.kind === 'body');
+  await send(fallen, 'start');
+  await send(fallen, 'position', 12);
+  now = 200000;
+  await send(helper, 'position', 5);
+  assert.deepEqual(bodies().map(b => [b.playerId, b.x, b.z]), [[1, 0, 12]]);
+  await send(helper, 'carry', 12);
+  await send(helper, 'position', 12);
+  await send(helper, 'pickup', 12);
+  await send(helper, 'collect', 12);
+  assert.equal(bodies().length, 1);
+  await send(helper, 'carry', 12);
+  assert.equal(helper.state.inventory.body, 1);
+  assert.equal(bodies().length, 0);
+  await send(helper, 'position', 5);
+  now = 270000;
+  await send(fallen, 'position', 5);
+  assert.equal(fallen.state.rescue, 'carried');
+  await send(helper, 'position', 10);
+  await send(helper, 'drop', 11);
+  now = 540000;
+  await send(helper, 'position', 10);
+  assert.equal(helper.state.living, 1);
+  assert.equal(bodies()[0].z, 11);
+  await send(helper, 'carry', 10);
+  await send(helper, 'drop', 10);
+  await send(helper, 'carry', 10);
+  assert.equal(bodies()[0].ready, true);
+  await send(fallen, 'position', 5);
+  assert.equal(fallen.state.rescue, 'safe');
+  assert.equal(fallen.state.health, 0);
+  now = 810000;
+  await send(fallen, 'position', 5);
+  assert.equal(fallen.state.health, 100);
+  assert.equal(fallen.state.living, 2);
+  assert.equal(fallen.state.items.some(item => item.kind === 'body'), false);
+
+  // A second death and a failed rescue leave both players recoverable.
+  const third = await join();
+  await send(fallen, 'position', 12);
+  now = 1010000;
+  await send(helper, 'position', 12);
+  await send(helper, 'carry', 12);
+  await send(helper, 'position', 18);
+  now = 1030000;
+  await send(third, 'position', 18);
+  assert.deepEqual(third.state.items.filter(i => i.kind === 'body').map(i => i.z), [18, 18]);
+  await send(third, 'carry', 18);
+  assert.equal(third.state.inventory.body, 1);
+  await send(third, 'carry', 18);
+  assert.equal(third.state.inventory.body, 2);
+  await send(third, 'position', 5);
+  await send(third, 'drop', 6);
+  await send(third, 'drop', 6);
+  now = 1080000;
+  await send(third, 'position', 5);
+  assert.equal(third.state.living, 3);
+});

@@ -3,6 +3,7 @@ extends Node3D
 signal safety_changed(ground: Vector2)
 
 signal pickup_requested(ground: Vector2)
+signal carry_requested(ground: Vector2)
 signal collect_requested(ground: Vector2)
 
 const METERS_PER_TIER := 30.0
@@ -58,11 +59,10 @@ func _ready() -> void:
 	controls.jump.connect(_jump)
 	add_child(player)
 	player.position.z = 5
-	var pill := CapsuleMesh.new()
-	pill.height = 1.8
-	pill.radius = PLAYER_RADIUS
-	_mesh(player, pill, Vector3.UP * 0.9, Color("ffb348"))
-	_mesh(player, _cylinder(0.44, 0.44, 0.15, 32), Vector3.UP * 1.19, Color("be4930"))
+	var avatar := Node3D.new()
+	player.add_child(avatar)
+	avatar.position.y = 0.9
+	_avatar(avatar)
 	add_child(camera)
 	camera.environment = sky
 	sky.background_mode = Environment.BG_COLOR
@@ -82,6 +82,14 @@ func _ready() -> void:
 	set_fire_tier(1)
 	set_light(1)
 	_follow()
+
+
+func _avatar(parent: Node3D) -> void:
+	var pill := CapsuleMesh.new()
+	pill.height = 1.8
+	pill.radius = PLAYER_RADIUS
+	_mesh(parent, pill, Vector3.ZERO, Color("ffb348"))
+	_mesh(parent, _cylinder(0.44, 0.44, 0.15, 32), Vector3.UP * 0.29, Color("be4930"))
 
 
 func set_light(day: float) -> void:
@@ -155,7 +163,10 @@ func _physics_process(delta: float) -> void:
 	shop.track(ground, yaw, reveal_radius)
 	if ground.distance_squared_to(drop_center) > 25:
 		_refresh_drops(ground)
-	if _update_drops(ground, delta):
+	var nearby := _update_drops(ground, delta)
+	if nearby == "body":
+		controls.set_nearby_action("Carry", _carry)
+	elif nearby == "rock":
 		controls.set_nearby_action("Collect", _collect)
 	elif shop.in_range(ground):
 		controls.set_nearby_action("Build", shop.open)
@@ -194,6 +205,16 @@ func _refresh_drops(ground: Vector2) -> void:
 		var id := int(item.id)
 		if not drops.has(id):
 			var drop := _make_drop(item.kind, int(item.get("quality", 1)))
+			if item.kind == "body":
+				drop.set_meta("body", true)
+				drop.set_meta("safe", item.get("ready", false))
+				var label := Label3D.new()
+				label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+				label.position.y = 0.9
+				label.text = "Player %d" % item.playerId
+				if drop.get_meta("safe"):
+					label.text += " · Revives at sunrise"
+				drop.add_child(label)
 			if item.get("smallRock", false):
 				drop.set_meta("small_rock", true)
 				drop.scale = Vector3(1.5, 1.2, 1.4)
@@ -201,6 +222,8 @@ func _refresh_drops(ground: Vector2) -> void:
 				drop.set_meta("catch", item)
 			add_child(drop)
 			drop.position = Vector3(item.x, 0.23 if drop.has_meta("small_rock") else 0.55, item.z)
+			if item.kind == "body":
+				drop.position.y = PLAYER_RADIUS
 			drops[id] = drop
 		remaining[id] = drops[id]
 	for id in drops:
@@ -211,6 +234,12 @@ func _refresh_drops(ground: Vector2) -> void:
 
 func _make_drop(kind: String, quality := 1) -> Node3D:
 	var drop := Node3D.new()
+	if kind == "body":
+		var avatar := Node3D.new()
+		drop.add_child(avatar)
+		_avatar(avatar)
+		avatar.rotation.z = PI / 2
+		return drop
 	if kind == "fish":
 		var body := SphereMesh.new()
 		body.radius = 0.18
@@ -242,19 +271,27 @@ func _make_drop(kind: String, quality := 1) -> Node3D:
 	return drop
 
 
+func _carry() -> void:
+	carry_requested.emit(Vector2(player.position.x, player.position.z))
+
+
 func _collect() -> void:
 	collect_requested.emit(Vector2(player.position.x, player.position.z))
 
 
-func _update_drops(ground: Vector2, delta: float) -> bool:
-	var near_rock := false
+func _update_drops(ground: Vector2, delta: float) -> String:
+	var nearby := ""
 	pickup_delay -= delta
 	var time := Time.get_ticks_msec() * 0.001
 	for id in drops:
 		var drop: Node3D = drops[id]
-		if drop.has_meta("small_rock"):
+		if drop.has_meta("body") or drop.has_meta("small_rock"):
 			if ground.distance_to(Vector2(drop.position.x, drop.position.z)) <= pickup_radius:
-				near_rock = true
+				if drop.has_meta("body"):
+					if not drop.get_meta("safe"):
+						nearby = "body"
+				elif nearby.is_empty():
+					nearby = "rock"
 			continue
 		if drop.has_meta("catch"):
 			var item: Dictionary = drop.get_meta("catch")
@@ -273,7 +310,7 @@ func _update_drops(ground: Vector2, delta: float) -> bool:
 			# One request covers the entire radius. Wait for the shared snapshot.
 			pickup_delay = 0.25
 			pickup_requested.emit(ground)
-	return near_rock
+	return nearby
 
 
 func _cylinder(top: float, bottom: float, height: float, sides := 8) -> CylinderMesh:

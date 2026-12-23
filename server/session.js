@@ -79,6 +79,8 @@ export function createSession(tls, now = () => performance.now(), populate = spa
 
   function removePlayer(peer) {
     participants.delete(peer);
+    if (peer.bodyId != null) owners.set(peer.bodyId, null);
+    releaseBodies(peer);
     for (const [id, owner] of owners) {
       if (owner === peer) owners.delete(id);
     }
@@ -123,6 +125,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
   }
 
   function resetPlayer(peer) {
+    peer.bodyId = null;
     peer.health = 100;
     spawnPlayer(peer);
   }
@@ -145,7 +148,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     dropWood(trees, drops, owners);
     for (const peer of participants) {
       if (peer.socket) resetPlayer(peer);
-      else removePlayer(peer);
+      else participants.delete(peer);
     }
     publish();
   }
@@ -222,6 +225,25 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     publish();
   }
 
+  function releaseBodies(peer) {
+    for (const [id, owner] of owners) {
+      if (owner !== peer || drops[id].kind !== 'body') continue;
+      owners.delete(id);
+      Object.assign(drops[id], { x: peer.x, z: peer.z });
+    }
+  }
+
+  function recordDeaths() {
+    for (const peer of participants) {
+      if (peer.health || peer.bodyId != null) continue;
+      releaseBodies(peer);
+      peer.line = null;
+      hunt.escape(peer.id);
+      peer.bodyId = drops.length;
+      drops.push({ id: peer.bodyId, kind: 'body', playerId: peer.id, x: peer.x, z: peer.z });
+    }
+  }
+
   function worldTick() {
     if (startedAt === null || daysSurvived !== null) return;
     const seconds = Math.floor((now() - startedAt) / 1000);
@@ -238,9 +260,20 @@ export function createSession(tls, now = () => performance.now(), populate = spa
         damage = Math.max(damage, taken);
       }
     }
+    if (damage) recordDeaths();
+    let revived = false;
     const before = drops.length;
     if (sunrise) {
       dropWood(trees, drops, owners);
+      // A rescue still requires someone to survive the final night tick.
+      if ([...participants].some(peer => peer.health > 0)) {
+        for (const peer of participants) {
+          if (peer.bodyId == null || !drops[peer.bodyId].ready) continue;
+          owners.set(peer.bodyId, null);
+          resetPlayer(peer);
+          revived = true;
+        }
+      }
       if (built.has('bed')) {
         for (const peer of participants) {
           if (peer.socket && peer.health > 0 && !peer.exposed) peer.health = Math.min(100, peer.health + 25);
@@ -248,7 +281,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
       }
     }
     // If a delayed tick wipes the team, score the last lethal hit, even after sunrise.
-    if (damage || drops.length !== before || (sunrise && built.has('bed'))) {
+    if (damage || revived || drops.length !== before || (sunrise && built.has('bed'))) {
       publish(Math.floor((previous + damage / damagePerTick - 1) / nightSeconds));
     }
   }
@@ -285,6 +318,9 @@ export function createSession(tls, now = () => performance.now(), populate = spa
           ...(offline.length && { offline }),
           ...(items && {
             trees, ponds, mounds, boulders, fireTier, mapTier, health: peer.health, living,
+            ...(peer.bodyId != null && {
+              rescue: drops[peer.bodyId].ready ? 'safe' : owners.has(peer.bodyId) ? 'carried' : 'waiting',
+            }),
             workbench: { ...bench, recipes, tier: tier(), built: [...built] },
           }),
           ...(phase === 'lost' && { daysSurvived }),
@@ -329,7 +365,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
       // Positions come from local movement. Ownership and stack counts stay on the server.
       let request;
       try { request = JSON.parse(message); } catch { return; }
-      if (!['pickup', 'collect', 'dig', 'mine', 'position', 'drop', 'craft', 'cast', 'hook', 'cancel'].includes(request?.type)) return;
+      if (!['pickup', 'collect', 'carry', 'dig', 'mine', 'position', 'drop', 'craft', 'cast', 'hook', 'cancel'].includes(request?.type)) return;
       const { x, z } = request;
       if (!Number.isFinite(x) || !Number.isFinite(z)) return;
       if (request.type === 'dig') return harvest(mounds, 'clay', 'shovel', x, z);
@@ -351,6 +387,10 @@ export function createSession(tls, now = () => performance.now(), populate = spa
         }
         return;
       }
+      if (request.type === 'carry' || (request.type === 'drop' && request.kind === 'body')) {
+        // Allow for a step between position reports and dropping a meter ahead.
+        if (Math.hypot(x - peer.x, z - peer.z) > 2) return;
+      }
       if (request.type === 'drop') {
         if (Math.hypot(x, z) > mapTier * 30) return;
         for (const [id, owner] of owners) {
@@ -359,7 +399,8 @@ export function createSession(tls, now = () => performance.now(), populate = spa
           // A collected log no longer counts against its tree's sunrise harvest.
           const { tree, origin, smallRock, ...item } = drops[id];
           drops[id] = { ...item, x, z };
-          pickupLocks.set(id, { player: peer.id, until: now() + 2000 });
+          if (item.kind === 'body') drops[id].ready = Math.hypot(x, z) <= safeRadius;
+          else pickupLocks.set(id, { player: peer.id, until: now() + 2000 });
           publish();
           break;
         }
@@ -367,13 +408,14 @@ export function createSession(tls, now = () => performance.now(), populate = spa
       }
       const before = owners.size;
       for (const item of drops) {
-        if (Boolean(item.smallRock) !== (request.type === 'collect')) continue;
+        const action = item.kind === 'body' ? 'carry' : item.smallRock ? 'collect' : 'pickup';
+        if (action !== request.type || item.ready) continue;
         if (!owners.has(item.id) && Math.hypot(x - item.x, z - item.z) <= pickupRadius) {
           const lock = pickupLocks.get(item.id);
           if (lock && (!lock.player || lock.player === peer.id) && now() < lock.until) continue;
           pickupLocks.delete(item.id);
           owners.set(item.id, peer);
-          if (item.smallRock) break;
+          if (action !== 'pickup') break;
         }
       }
       if (owners.size !== before) publish();
@@ -419,7 +461,10 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     const deerHit = hunt.step(players, time, delta, time >= nightStart ? nightStart : null, safeRadius, trees, ponds);
     const wildlife = hunt.deer ? [...animals, hunt.deer] : animals;
     lastMove = time;
-    if (damaged || deerHit) publish();
+    if (damaged || deerHit) {
+      recordDeaths();
+      publish();
+    }
     for (const player of players) {
       if (!player.health) continue;
       checkLine(player, time);

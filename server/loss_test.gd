@@ -51,6 +51,44 @@ func _initialize() -> void:
 	await process_frame
 	check(game.heading == "You died" and game.clearing == null, "Stop playing on death")
 	check(not game.action.visible and not game.quit_button.visible, "Wait for teammate")
+	session.rescue = "safe"
+	game._show_session(session)
+	check("sunrise" in game.detail, "Explain when a rescued player returns")
+	session.health = 100
+	session.living = 2
+	game._show_session(session)
+	check(game.clearing.player.position == Vector3(0, 0, 5), "Revive at camp")
+	world = game.clearing
+	world.set_physics_process(false)
+	var carries := []
+	var pickups := []
+	world.carry_requested.connect(func(pos): carries.append(pos))
+	world.pickup_requested.connect(func(pos): pickups.append(pos))
+	var body := {"id": 1, "kind": "body", "playerId": 2, "x": 0, "z": 5}
+	world.sync_items([body], 1.5)
+	world._physics_process(0.1)
+	var hud = world.controls
+	check(hud.nearby_label == "Carry" and pickups.is_empty(), "Bodies require Carry")
+	check(is_equal_approx(world.drops[1].position.y, world.PLAYER_RADIUS), "Body rests on ground")
+	hud._touch(0, hud.nearby_center, true)
+	check(carries == [Vector2(0, 5)], "Carry reports player position")
+	world.sync_items([], 1.5)
+	var supplies := {"stone": 1, "wood": 1, "fish": 1, "clay": 1}
+	hud.set_inventory(supplies, hud.TOOLS)
+	supplies.body = 1
+	hud.set_inventory(supplies, hud.TOOLS)
+	hud._touch(1, hud._slot_center(8), true)
+	check(hud.selected == "body" and hud.slot_count == 9, "Can select body with full inventory")
+	var dropped := []
+	hud.drop_requested.connect(func(kind): dropped.append(kind))
+	hud._touch(2, hud.action_center, true)
+	hud.hold_started -= hud.HOLD_MS
+	hud._process(0)
+	check(dropped == ["body"], "Hold Drop to place the body")
+	body.ready = true
+	world.sync_items([body], 1.5)
+	world._physics_process(0.1)
+	check(hud.nearby_label != "Carry" and pickups.is_empty(), "Safe bodies stay put")
 	game._show_session({"phase": "lost", "daysSurvived": 1})
 	check(game.detail == "You survived 1 day", "Count completed days")
 	check(game.action.visible and game.action.text == "Restart" and game.quit_button.visible, "Offer both actions")

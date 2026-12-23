@@ -157,6 +157,10 @@ func _draw() -> void:
 		var scale_factor := 46.0 / map_radius
 		var marker_radius := clampf(scale_factor * 1.5, 0.8, 2.0)
 		for item in markers:
+			if item.kind == "body":
+				if not item.get("ready", false):
+					draw_circle(Vector2(item.x, item.z) * scale_factor, 3.5, Color("ff4559"))
+				continue
 			var tint := Color("ffce78") if item.kind == "wood" else Color("bbcdeb")
 			if item.kind == "clay":
 				tint = Color("ff9964")

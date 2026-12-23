@@ -54,7 +54,9 @@ Everyone starts with 100 HP. At night, standing outside the dotted campfire circ
 
 Every 15 seconds after nightfall, if no deer is active, one upright deer picks a random living player outside the circle. It appears 10 meters away and runs a little faster than you. A hit costs 20 HP, with 1.5 seconds between hits. Reach the circle and it runs back into the forest and disappears. It also retreats if its target dies or disconnects. Sunrise ends the hunt.
 
-At zero HP you wait while surviving teammates play on. When nobody is left alive, everyone sees how many sunrises the team reached. Any player can tap **Restart** to put everyone back at Day 1 with full health and fresh supplies. **Quit** disconnects just that player and returns them to the title screen.
+At zero HP your body stays where you fell. A teammate can walk within 1.5 meters and tap **Carry** to put it in their inventory. Select **Body** and hold **Drop** for three seconds to place it one meter ahead, inside the campfire circle. You return at sunrise with full health and your supplies. Bodies still in inventory or outside the circle must wait for another sunrise. If the rescuer dies, any bodies they were carrying fall beside them.
+
+When nobody is left alive, everyone sees how many sunrises the team reached. Any player can tap **Restart** to put everyone back at Day 1 with full health and fresh supplies. **Quit** disconnects just that player and returns them to the title screen.
 
 ## Forests
 
@@ -80,7 +82,7 @@ Wolves and bears chase the nearest living player within 10 meters and turn back 
 
 In forest tier 1, walk within 1.5 meters of a small rock near camp and tap **Collect** for one stone. Large rocks in tiers 2–5 shrink after two and four pickaxe hits and disappear on the sixth. Each hit releases one floating stone for either player.
 
-Walk within 1.5 meters of floating wood, clay or stone to collect it automatically. The eight inventory slots start empty. Each new resource fills the next slot, and repeat pickups stack there. The server checks the reported ground position and awards each item once. If you stay disconnected for 60 seconds, your supplies return to their last pickup spots.
+Walk within 1.5 meters of floating wood, clay or stone to collect it automatically. The eight inventory slots start empty and expand to nine if needed for a rescue. Each new resource fills the next slot, and repeat pickups stack there. The server checks the reported ground position and awards each item once. If you stay disconnected for 60 seconds, your supplies return to their last pickup spots.
 
 ## Workbench
 

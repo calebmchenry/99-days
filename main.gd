@@ -263,7 +263,10 @@ func _show_session(data: Dictionary) -> void:
 		action.text = "Restart"
 	elif phase == "game" and health == 0:
 		heading = "You died"
-		detail = "1 teammate still alive" if data.living == 1 else "%d teammates still alive" % data.living
+		match data.get("rescue", "waiting"):
+			"safe": detail = "Safe at camp · Reviving at sunrise"
+			"carried": detail = "A teammate is carrying you"
+			_: detail = "Waiting for a teammate to carry you"
 	elif phase == "lobby":
 		heading = "Lobby"
 		action.text = "Start"
@@ -285,6 +288,7 @@ func _show_session(data: Dictionary) -> void:
 			add_child(clearing)
 			clearing.fishing.request.connect(_fish)
 			clearing.pickup_requested.connect(func(pos): _send_position("pickup", pos))
+			clearing.carry_requested.connect(func(pos): _send_position("carry", pos))
 			clearing.collect_requested.connect(func(pos): _send_position("collect", pos))
 			clearing.safety_changed.connect(_report_safety)
 			clearing.controls.swing.connect(_swing)
@@ -338,6 +342,8 @@ func _draw() -> void:
 		var status := _connection_status()
 		if not status.is_empty():
 			_center_text(status, 106 if size.x < 720 else 57, 16, Color("b6e6d5"))
+		if clearing and clearing.controls.inventory.get("body", 0) > 0 and status.is_empty():
+			_center_text("Drop the body inside the fire circle", 106 if size.x < 720 else 57, 16, Color("b6e6d5"))
 		if clearing and not clearing.threat.is_empty():
 			_center_text("%s chasing you! Run toward camp!" % clearing.threat, 82, 17, Color("ffb456"))
 		elif clearing and clearing.exposed and is_night:

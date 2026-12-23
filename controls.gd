@@ -23,6 +23,7 @@ var action_center := Vector2.ZERO
 var nearby_center := Vector2.ZERO
 var nearby_label := ""
 var nearby_action := Callable()
+var slot_count := SLOT_COUNT
 var slot_spacing := 0.0
 var next_fish := ""
 var fishing_state := "idle"
@@ -58,13 +59,18 @@ func _layout() -> void:
 	jump_center = Vector2(size.x - 69, control_y)
 	action_center = jump_center + Vector2(0, -94)
 	nearby_center = action_center + Vector2.LEFT * 86
-	var margin := 12 if size.x < COMPACT_WIDTH else 150
-	slot_spacing = minf(62, (size.x - 2 * margin) / SLOT_COUNT)
+	_size_slots()
 	_reset()
 
 
+func _size_slots() -> void:
+	slot_count = maxi(SLOT_COUNT, slots.size())
+	var margin := 12 if size.x < COMPACT_WIDTH else 150
+	slot_spacing = minf(62, (size.x - 2 * margin) / slot_count)
+
+
 func _slot_center(index: int) -> Vector2:
-	var offset := (index - (SLOT_COUNT - 1) / 2.0) * slot_spacing
+	var offset := (index - (slot_count - 1) / 2.0) * slot_spacing
 	return Vector2(size.x / 2 + offset, size.y - 42)
 
 
@@ -162,7 +168,7 @@ func _touch(id: int, pos: Vector2, pressed: bool) -> void:
 			jump.emit()
 	else:
 		var hit := Vector2.ONE * slot_spacing
-		for i in SLOT_COUNT:
+		for i in slot_count:
 			if Rect2(_slot_center(i) - hit / 2, hit).has_point(pos):
 				_cancel_drop()
 				swing_id = -1
@@ -258,7 +264,7 @@ func set_inventory(resources: Dictionary, built: Array = []) -> void:
 	var gains := PackedStringArray()
 	slots = slots.filter(func(kind): return counts.get(kind, 0) > 0)
 	for kind in counts:
-		if counts[kind] > 0 and kind not in slots and slots.size() < SLOT_COUNT:
+		if counts[kind] > 0 and kind not in slots:
 			slots.append(kind)
 		var gained := int(counts[kind]) - int(inventory.get(kind, 0))
 		if gained > 0:
@@ -267,6 +273,7 @@ func set_inventory(resources: Dictionary, built: Array = []) -> void:
 		selected = ""
 		swing_id = -1
 		_cancel_drop()
+	_size_slots()
 	inventory = counts
 	if not gains.is_empty():
 		pickup_text = "  ".join(gains)
@@ -287,7 +294,7 @@ func _draw_inventory() -> void:
 		draw_string_outline(font, Vector2(-width / 2, -88), pickup_text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, 5, Color("10232b"))
 		draw_string(font, Vector2(-width / 2, -88), pickup_text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, cream)
 	var scale_factor := Vector2.ONE * (slot_spacing / 62)
-	for i in SLOT_COUNT:
+	for i in slot_count:
 		draw_set_transform(_slot_center(i), 0, scale_factor)
 		var slot := Rect2(-28, -28, 56, 56)
 		var occupied := i < slots.size()
@@ -299,6 +306,9 @@ func _draw_inventory() -> void:
 		var kind := slots[i]
 		if kind in TOOLS:
 			_draw_tool(kind)
+		elif kind == "body":
+			draw_line(Vector2(-18, -10), Vector2(-4, -10), Color("ffb348"), 12, true)
+			draw_line(Vector2(-14, -16), Vector2(-14, -4), Color("be4930"), 3)
 		elif kind == "fish":
 			draw_circle(Vector2(-12, -11), 8, Color("76e0df"))
 			draw_colored_polygon(PackedVector2Array([Vector2(-7,-11), Vector2(1,-18), Vector2(1,-4)]), cream)
