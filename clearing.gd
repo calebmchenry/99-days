@@ -4,9 +4,12 @@ signal pickup_requested(ground: Vector2)
 
 const METERS_PER_TIER := 30.0
 const MAX_TIER := 3
+const START_SAFE_RADIUS := 5.0
 const PLAYER_RADIUS := 0.43
 var fire_tier := 1
 var reveal_radius := METERS_PER_TIER
+var safe_radius := START_SAFE_RADIUS
+var safe_ring := MultiMeshInstance3D.new()
 var fog := ShaderMaterial.new()
 var rings: Array[Node3D] = []
 var controls := preload("res://controls.gd").new()
@@ -47,6 +50,8 @@ func _ready() -> void:
 	sun.directional_shadow_max_distance = 40
 	add_child(preload("res://campfire.gd").new())
 	_landscape()
+	add_child(safe_ring)
+	safe_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	set_fire_tier(1)
 	set_light(1)
 	_follow()
@@ -188,8 +193,30 @@ func _batch(parent: Node3D, shape: Mesh, transforms: Array[Transform3D], colors:
 	parent.add_child(instance)
 
 
+func _update_safe_ring() -> void:
+	var dots := MultiMesh.new()
+	dots.transform_format = MultiMesh.TRANSFORM_3D
+	var dot := _cylinder(0.12, 0.12, 0.012, 16)
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color("fff1ab")
+	dot.material = material
+	dots.mesh = dot
+	dots.instance_count = roundi(TAU * safe_radius / 0.55)
+	for i in dots.instance_count:
+		var angle := TAU * i / dots.instance_count
+		var pos := Vector3(sin(angle) * safe_radius, 0.035, cos(angle) * safe_radius)
+		dots.set_instance_transform(i, Transform3D(Basis.IDENTITY, pos))
+	safe_ring.multimesh = dots
+
+
 func set_fire_tier(tier: int) -> void:
-	fire_tier = clampi(tier, 1, MAX_TIER)
+	tier = clampi(tier, 1, MAX_TIER)
+	if tier == fire_tier and safe_ring.multimesh:
+		return
+	fire_tier = tier
+	safe_radius = START_SAFE_RADIUS + (fire_tier - 1)
+	_update_safe_ring()
 	reveal_radius = METERS_PER_TIER * fire_tier
 	fog.set_shader_parameter("radius", reveal_radius)
 	# Build scenery only when its ring is first revealed.

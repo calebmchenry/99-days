@@ -50,7 +50,7 @@ Stop the server with Ctrl+C. Use `make web` to rebuild while serving, then reloa
 
 Walk within 1.5 meters of floating wood or stone to collect it automatically. The two slots at the bottom show your personal stacks. The server checks the reported ground position and awards each item once. Leaving returns your items to their original spots. Reconnecting starts you with empty slots. Items cannot be spent yet.
 
-The campfire sits at the center of a flat clearing. Fog hides the terrain beyond the fire’s reach and stops players even when jumping. Sessions start at tier 1. Upgrading is still unimplemented. To preview a larger clearing, change the game tier in `server/session.js` and restart the server. The prototype radii in `clearing.gd` are 30, 60, and 90 meters.
+The campfire sits at the center of a flat clearing. A dotted circle marks the safe area at 5 meters from the fire, growing by 1 meter per tier. This marker is visual only. Fog hides the terrain beyond the fire’s reach and stops players even when jumping. Sessions start at tier 1. Upgrading is still unimplemented. To preview a larger clearing, change the game tier in `server/session.js` and restart the server. The prototype radii in `clearing.gd` are 30, 60, and 90 meters.
 
 Each browser controls its own pill locally. The lobby, player count, remaining pickups, and clock are shared. Other players’ positions are not yet synchronized.
 
