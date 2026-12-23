@@ -131,6 +131,11 @@ func _update_cycle(elapsed_ms: int) -> int:
 	return mini(50, until_tick) if remaining <= WARNING_MS else until_tick
 
 
+func _request_pickup(ground: Vector2) -> void:
+	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		socket.send_text(JSON.stringify({"type": "pickup", "x": ground.x, "z": ground.y}))
+
+
 func _show_session(data: Dictionary) -> void:
 	phase = data.phase
 	roster.visible = phase == "lobby"
@@ -152,6 +157,10 @@ func _show_session(data: Dictionary) -> void:
 		if not clearing:
 			clearing = Clearing.new()
 			add_child(clearing)
+			clearing.pickup_requested.connect(_request_pickup)
+		if data.has("items"):
+			clearing.sync_items(data.items, data.pickupRadius)
+			clearing.controls.set_inventory(data.inventory)
 		clearing.set_fire_tier(int(data.get("fireTier", 1)))
 		var count: int = data.players.size()
 		detail = "1 player at camp" if count == 1 else "%d players at camp" % count

@@ -14,9 +14,16 @@ var movement := Vector2.ZERO
 var stick_id := -1
 var jump_id := -1
 var camera_fingers := {}
+var inventory := {"wood": 0, "stone": 0}
+var pickup_text := ""
+var pickup_timer := Timer.new()
 
 
 func _ready() -> void:
+	add_child(pickup_timer)
+	pickup_timer.one_shot = true
+	pickup_timer.wait_time = 1.25
+	pickup_timer.timeout.connect(queue_redraw)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	resized.connect(_layout)
@@ -110,3 +117,45 @@ func _draw() -> void:
 	draw_polyline(PackedVector2Array([Vector2(-14, -2), Vector2(0, -16), Vector2(14, -2)]), arrow, 5, true)
 	draw_line(Vector2(0, -14), Vector2(0, 11), arrow, 5, true)
 	draw_line(Vector2(-14, 18), Vector2(14, 18), arrow, 3, true)
+	_draw_inventory()
+
+
+func set_inventory(counts: Dictionary) -> void:
+	var gains := PackedStringArray()
+	for kind in inventory:
+		var gained := int(counts[kind]) - int(inventory[kind])
+		if gained > 0:
+			gains.append("+%d %s" % [gained, kind.capitalize()])
+	inventory = counts
+	if not gains.is_empty():
+		pickup_text = "  ".join(gains)
+		pickup_timer.start()
+	queue_redraw()
+
+
+func _draw_inventory() -> void:
+	var center := Vector2(size.x / 2, size.y - 42)
+	var cream := Color("fff1d6")
+	var font := ThemeDB.fallback_font
+	if not pickup_timer.is_stopped():
+		draw_set_transform(center)
+		draw_string_outline(font, Vector2(-85, -88), pickup_text, HORIZONTAL_ALIGNMENT_CENTER, 170, 16, 5, Color("10232b"))
+		draw_string(font, Vector2(-85, -88), pickup_text, HORIZONTAL_ALIGNMENT_CENTER, 170, 16, cream)
+	for kind in ["wood", "stone"]:
+		var wood: bool = kind == "wood"
+		draw_set_transform(center + Vector2(-31 if wood else 31, 0))
+		var slot := Rect2(-28, -28, 56, 56)
+		draw_rect(slot, Color("10232bdb"))
+		draw_rect(slot, Color("ffb456") if inventory[kind] else Color("fff1d680"), false, 2)
+		if wood:
+			draw_line(Vector2(-16, -4), Vector2(-3, -15), Color("ba6235"), 12)
+			draw_circle(Vector2(-16, -4), 6, Color("ffce78"))
+			draw_circle(Vector2(-16, -4), 3, Color("ba6235"))
+		else:
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(-22, -6), Vector2(-17, -17), Vector2(-8, -19),
+				Vector2(-1, -9), Vector2(-6, -2), Vector2(-18, -1)
+			]), Color("c8d9e9"))
+			draw_line(Vector2(-18, -3), Vector2(-6, -5), Color("768ba7"), 4)
+		draw_string(font, Vector2(-22, 4), str(int(inventory[kind])), HORIZONTAL_ALIGNMENT_RIGHT, 44, 18, Color.WHITE)
+		draw_string(font, Vector2(-28, 21), kind.capitalize(), HORIZONTAL_ALIGNMENT_CENTER, 56, 13, cream)

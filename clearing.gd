@@ -1,5 +1,7 @@
 extends Node3D
 
+signal pickup_requested(ground: Vector2)
+
 const RADII := [9.0, 15.0, 22.0]
 const PLAYER_RADIUS := 0.43
 var fire_tier := 1
@@ -15,6 +17,9 @@ var yaw := 0.0
 var pitch := -0.56
 var distance := 5.5
 var vertical_speed := 0.0
+var drops := {}
+var pickup_radius := 0.0
+var pickup_delay := 0.0
 
 
 func _ready() -> void:
@@ -91,6 +96,57 @@ func _physics_process(delta: float) -> void:
 		vertical_speed = 0
 	player.position = Vector3(ground.x, height, ground.y)
 	_follow()
+	_update_drops(ground, delta)
+
+
+func sync_items(items: Array, radius: float) -> void:
+	pickup_radius = radius
+	var remaining := {}
+	for item in items:
+		var id := int(item.id)
+		if not drops.has(id):
+			var drop := _make_drop(item.kind)
+			add_child(drop)
+			drop.position = Vector3(item.x, 0.55, item.z)
+			drops[id] = drop
+		remaining[id] = drops[id]
+	for id in drops:
+		if not remaining.has(id):
+			drops[id].queue_free()
+	drops = remaining
+
+
+func _make_drop(kind: String) -> Node3D:
+	var drop := Node3D.new()
+	if kind == "wood":
+		var log_mesh := _cylinder(0.19, 0.19, 0.76)
+		var end := _cylinder(0.15, 0.15, 0.78)
+		_mesh(drop, log_mesh, Vector3.ZERO, Color("96421d"))
+		_mesh(drop, end, Vector3.ZERO, Color("ffce78"))
+		drop.rotation.z = 1.15
+	else:
+		_mesh(drop, _cylinder(0.32, 0.22, 0.21, 6), Vector3.DOWN * 0.105, Color("768ba7"))
+		_mesh(drop, _cylinder(0.18, 0.32, 0.23, 6), Vector3.UP * 0.115, Color("c8d9e9"))
+	for part in drop.get_children():
+		var material: StandardMaterial3D = part.material_override
+		material.emission_enabled = true
+		material.emission = material.albedo_color
+		material.emission_energy_multiplier = 0.35
+	return drop
+
+
+func _update_drops(ground: Vector2, delta: float) -> void:
+	pickup_delay -= delta
+	var time := Time.get_ticks_msec() * 0.001
+	for id in drops:
+		var drop: Node3D = drops[id]
+		drop.position.y = 0.56 + sin(time * 3 + id) * 0.1
+		drop.rotation.y = time * 1.6 + id
+		var pos := Vector2(drop.position.x, drop.position.z)
+		if pickup_delay <= 0 and ground.distance_to(pos) <= pickup_radius:
+			# One request covers the entire radius. Wait for the shared snapshot.
+			pickup_delay = 0.25
+			pickup_requested.emit(ground)
 
 
 func _cylinder(top: float, bottom: float, height: float, sides := 8) -> CylinderMesh:

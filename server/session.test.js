@@ -38,12 +38,17 @@ test('one HTTPS port serves the Web export and runs a leader-controlled lobby', 
   }
   async function session(peer, id, players, phase = 'lobby') {
     const [data] = await once(peer, 'message');
+    const actual = JSON.parse(data);
     const expected = { type: 'session', id, phase, players, leader: players[0] };
     if (phase === 'game') {
       expected.elapsedMs = now - 5000;
       expected.fireTier = 1;
+      expected.inventory = { wood: 0, stone: 0 };
+      expected.pickupRadius = 1.5;
+      expected.items = actual.items;
+      assert.ok(actual.items.length > 0);
     }
-    assert.deepEqual(JSON.parse(data), expected);
+    assert.deepEqual(actual, expected);
   }
 
   const first = join();
@@ -70,4 +75,53 @@ test('one HTTPS port serves the Web export and runs a leader-controlled lobby', 
     return once(peer, 'close');
   }));
   await session(join(), 5, [5]);
+});
+
+test('nearby drops stack privately and can only be claimed once', { timeout: 5000 }, async t => {
+  const tls = developmentTLS([]);
+  const server = createSession(tls);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  function join() {
+    const peer = new WebSocket('wss://127.0.0.1:' + server.address().port + '/session', { ca: tls.cert });
+    t.after(() => peer.terminate());
+    return peer;
+  }
+  async function snapshot(peer) {
+    const [data] = await once(peer, 'message');
+    return JSON.parse(data);
+  }
+  const first = join();
+  await snapshot(first);
+  const second = join();
+  await Promise.all([snapshot(first), snapshot(second)]);
+  first.send('start');
+  const [initial] = await Promise.all([snapshot(first), snapshot(second)]);
+  const logs = initial.items.filter(item => item.kind === 'wood');
+  const stone = initial.items.find(item => item.kind === 'stone');
+  const pickup = ({ x, z }) => JSON.stringify({ type: 'pickup', x, z });
+
+  first.send(pickup({ x: 0, z: 5 }));
+  first.send(pickup({ x: null, z: logs[0].z }));
+  first.send(pickup(logs[0]));
+  second.send(pickup(logs[0]));
+  const results = await Promise.all([snapshot(first), snapshot(second)]);
+  const remaining = initial.items.filter(item => item.id !== logs[0].id);
+  for (const result of results) assert.deepEqual(result.items, remaining);
+  assert.equal(results[0].inventory.wood + results[1].inventory.wood, 1);
+  const [winner, other] = results[0].inventory.wood ? [first, second] : [second, first];
+  const late = join();
+  const [, , joined] = await Promise.all([snapshot(winner), snapshot(other), snapshot(late)]);
+  assert.deepEqual(joined.items, remaining);
+  assert.deepEqual(joined.inventory, { wood: 0, stone: 0 });
+
+  for (const item of [logs[1], stone]) {
+    winner.send(pickup(item));
+    const [updated, observer] = await Promise.all([snapshot(winner), snapshot(other), snapshot(late)]);
+    assert.deepEqual(updated.inventory, { wood: 2, stone: item === stone ? 1 : 0 });
+    assert.deepEqual(observer.inventory, { wood: 0, stone: 0 });
+  }
+  winner.close();
+  assert.deepEqual((await snapshot(other)).items, initial.items);
 });
