@@ -49,7 +49,7 @@ func _initialize() -> void:
 	session.living = 1
 	game._show_session(session)
 	await process_frame
-	check(game.heading == "You died" and game.clearing == null, "Stop playing on death")
+	check(game.heading == "Need help" and game.clearing == null, "Stop playing on death")
 	check(not game.action.visible and not game.quit_button.visible, "Wait for teammate")
 	session.rescue = "carried"
 	session.carrier = {"id": 2, "x": 4, "y": 0, "z": 13, "yaw": 0}
@@ -77,9 +77,9 @@ func _initialize() -> void:
 	game._show_session(session)
 	check(game.clearing.carrier_id == 2, "Resume following on reconnect")
 	session.erase("carrier")
-	session.rescue = "safe"
+	session.rescue = "waiting"
 	game._show_session(session)
-	check(game.clearing == null and "sunrise" in game.detail, "Explain when a rescued player returns")
+	check(game.clearing == null and "bandage" in game.detail, "Explain both rescue options")
 	session.health = 100
 	session.living = 2
 	game._show_session(session)
@@ -90,14 +90,15 @@ func _initialize() -> void:
 	var pickups := []
 	world.carry_requested.connect(func(pos): carries.append(pos))
 	world.pickup_requested.connect(func(pos): pickups.append(pos))
-	var body := {"id": 1, "kind": "body", "playerId": 2, "x": 0, "z": 5}
+	world.player.position.z = 13
+	var body := {"id": 1, "kind": "body", "playerId": 2, "x": 0, "z": 13}
 	world.sync_items([body], 1.5)
 	world._physics_process(0.1)
 	var hud = world.controls
 	check(hud.nearby_label == "Carry" and pickups.is_empty(), "Bodies require Carry")
 	check(is_equal_approx(world.drops[1].position.y, world.PLAYER_RADIUS), "Body rests on ground")
 	hud._touch(0, hud.nearby_center, true)
-	check(carries == [Vector2(0, 5)], "Carry reports player position")
+	check(carries == [Vector2(0, 13)], "Carry reports player position")
 	world.sync_items([], 1.5)
 	var supplies := {"stone": 1, "wood": 1, "fish": 1, "clay": 1}
 	hud.set_inventory(supplies, hud.TOOLS)
@@ -112,10 +113,11 @@ func _initialize() -> void:
 	hud.hold_started -= hud.HOLD_MS
 	hud._process(0)
 	check(dropped == ["body"], "Hold Drop to place the body")
-	body.ready = true
+	body.z = 5
+	world.player.position.z = 5
 	world.sync_items([body], 1.5)
 	world._physics_process(0.1)
-	check(hud.nearby_label != "Carry" and pickups.is_empty(), "Safe bodies stay put")
+	check(hud.nearby_label == "Revive" and pickups.is_empty(), "Help at camp costs no bandage")
 	game._show_session({"phase": "lost", "daysSurvived": 1})
 	check(game.detail == "You survived 1 day", "Count completed days")
 	check(game.action.visible and game.action.text == "Restart" and game.quit_button.visible, "Offer both actions")

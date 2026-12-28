@@ -35,7 +35,7 @@ export function advance(shot, until, animals, trees, rocks) {
     const z = shot.z + shot.vz * t;
     const y = shot.y + shot.vy * t - shot.gravity * t * t / 2;
     const inside = (body, radius) => (x - body.x) ** 2 + (z - body.z) ** 2 <= radius ** 2;
-    if (y <= 0 || (y < 2.8 && trees.some(tree => inside(tree, 0.3)))) return { hit: null };
+    if (y <= 0 || (y < 2.8 && trees.some(tree => !tree.regrow && inside(tree, 0.3)))) return { hit: null };
     for (const rock of rocks) {
       const scale = rock.stone > 4 ? 1 : rock.stone > 2 ? 0.75 : 0.5;
       if (y <= 1.67 * scale && inside(rock, scale)) return { hit: null };

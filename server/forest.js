@@ -35,23 +35,78 @@ function scatter(tier, target, random) {
   return trees;
 }
 
-export function dropWood(trees, drops, owners, random = Math.random) {
-  const pending = new Set();
-  for (const item of drops) {
-    if (item.kind === 'wood' && !owners.has(item.id)) pending.add(item.tree);
+// Trees retain a stable index for the whole run, including while regrowing.
+export function chop(tree, requiredHits, second, drops, elapsedMs, edge) {
+  if (tree.regrow) return false;
+  tree.hits = (tree.hits ?? 0) + 1;
+  if (tree.hits < requiredHits) return true;
+  delete tree.hits;
+  tree.regrow = second + 540;
+  for (let i = 0; i < 4; i++) {
+    const angle = Math.PI / 2 * i;
+    const x = tree.x + 0.85 * Math.cos(angle);
+    const z = tree.z + 0.85 * Math.sin(angle);
+    const scale = Math.min(1, (edge - 0.5) / Math.hypot(x, z));
+    drops.push({
+      id: drops.length, kind: 'wood', x: x * scale, z: z * scale,
+      origin: { x: tree.x, z: tree.z, time: elapsedMs },
+    });
   }
-  trees.forEach(({ x, z }, tree) => {
-    if (pending.has(tree)) return;
-    const count = 1 + Math.floor(random() * 3);
-    const offset = random() * 2 * Math.PI;
-    for (let i = 0; i < count; i++) {
-      const angle = offset + i * 2 * Math.PI / count;
-      drops.push({
-        id: drops.length, kind: 'wood', tree,
-        x: x + 1.2 * Math.cos(angle), z: z + 1.2 * Math.sin(angle),
+  return true;
+}
+
+export function plant(tree, second) {
+  if (!tree.regrow || tree.planted) return false;
+  tree.planted = true;
+  tree.regrow = Math.min(tree.regrow, second + 45);
+  return true;
+}
+
+export function grow(trees, second) {
+  let changed = false;
+  for (const tree of trees) {
+    if (tree.regrow && second >= tree.regrow) {
+      delete tree.regrow;
+      delete tree.planted;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+// Reserve open ground before placing ponds and mineral deposits. Each new
+// fire tier reveals a landmark, a lost rabbit and a smaller unmarked cache.
+export function generateSites(trees, animals, random = Math.random) {
+  const sites = [];
+  const names = ['Pip', 'Maple', 'Moss', 'Clover'];
+  const gear = ['Iron axe', 'Trail boots', 'Warm coats', 'Lucky creel'];
+  for (let tier = 2; tier <= 5; tier++) {
+    for (const kind of [tier % 2 ? 'tower' : 'cabin', 'rabbit', 'cache']) {
+      const start = random() * Math.PI * 2;
+      let best = -Infinity;
+      let point;
+      for (let i = 0; i < 160; i++) {
+        const angle = start + i * 2.4;
+        const radius = tier * 30 - 6 - i % 19;
+        const x = Math.cos(angle) * radius;
+        const z = Math.sin(angle) * radius;
+        const distance = other => Math.hypot(other.x - x, other.z - z);
+        const space = Math.min(...trees.map(distance), ...animals.map(a => distance(a) - 3),
+          ...sites.map(s => distance(s) - 10));
+        if (space > best) {
+          point = { x, z };
+          best = space;
+        }
+        if (best > 5) break;
+      }
+      sites.push({
+        ...point, tier, id: sites.length, kind,
+        ...(kind === 'rabbit' ? { name: names[tier - 2] } :
+          kind === 'cache' ? {} : { gear: gear[tier - 2] }),
       });
     }
-  });
+  }
+  return sites;
 }
 
 export function generateMounds(tiers, trees, ponds = [], random = Math.random) {

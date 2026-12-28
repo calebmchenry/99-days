@@ -4,6 +4,7 @@ var light := OmniLight3D.new()
 var flames: Array[MeshInstance3D] = []
 var sparks: Array[MeshInstance3D] = []
 var time := 0.0
+var strength := 1.0
 
 
 func _piece(top: float, bottom: float, height: float, color: Color, glow := false) -> MeshInstance3D:
@@ -55,12 +56,22 @@ func _ready() -> void:
 	light.omni_attenuation = 0.65
 
 
+func set_fuel(seconds: int, tier: int) -> void:
+	strength = (1.0 + (tier - 1) * 0.09) * clampf(seconds / 35.0, 0.35, 1.0)
+	light.visible = seconds > 0
+	light.omni_range = 8 + tier
+	for piece in flames + sparks:
+		piece.visible = seconds > 0
+	set_process(seconds > 0)
+
+
 func _process(delta: float) -> void:
 	time += delta
-	light.light_energy = 3.8 + 0.35 * sin(time * 9) + 0.22 * sin(time * 17)
+	light.light_energy = strength * (3.8 + 0.35 * sin(time * 9) + 0.22 * sin(time * 17))
 	for i in flames.size():
 		var flame := flames[i]
 		flame.scale.y = (1.65 if i == 8 else 0.86 + 0.2 * sin(i * 4)) + 0.17 * sin(time * 8 + i)
+		flame.scale.y *= strength
 		flame.position.y = 0.46 + flame.scale.y * 0.5
 		flame.rotation.z = sin(time * 5 + i) * 0.24
 	for i in sparks.size():

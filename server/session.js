@@ -1,42 +1,15 @@
+import { Camp, bench, oven, recipes, daySeconds, cycleSeconds, radius, distance } from './camp.js';
 import { launch, advance, spearTarget } from './combat.js';
 import { generatePonds, cast, rollFish } from './fishing.js';
 import { mapTier, spawnAnimals, stepAnimals, nearbyAnimals, NightHunt } from './wildlife.js';
-import { generateTrees, generateMounds, generateBoulders, dropWood } from './forest.js';
+import { generateTrees, generateMounds, generateBoulders, generateSites, chop, plant, grow } from './forest.js';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:https';
 import { createReadStream } from 'node:fs';
 import { extname } from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
 
-const damagePerTick = 5;
-const daySeconds = 180;
-const nightSeconds = 90;
-const cycleSeconds = daySeconds + nightSeconds;
-const fireTier = 1;
-const safeRadius = 10 + fireTier - 1;
-
-// Count completed nighttime seconds even when a timer runs late.
-function nightTicks(seconds) {
-  return Math.floor(seconds / cycleSeconds) * nightSeconds
-    + Math.max(0, seconds % cycleSeconds - daySeconds);
-}
-
 const pickupRadius = 1.5;
-const bench = { x: -2, z: 3.5, radius: 3 };
-const recipes = [
-  { id: 'map', tier: 1, wood: 1, stone: 0 },
-  { id: 'axe', tier: 1, wood: 2, stone: 1 },
-  { id: 'fishing_pole', tier: 1, wood: 2, stone: 0 },
-  { id: 'upgrade', tier: 1, wood: 3, stone: 1 },
-  { id: 'bed', tier: 2, wood: 4, stone: 0 },
-  { id: 'pickaxe', tier: 2, wood: 2, stone: 1 },
-  { id: 'shovel', tier: 2, wood: 1, stone: 1 },
-  { id: 'brick_oven', tier: 2, wood: 0, stone: 1, clay: 4 },
-  { id: 'upgrade_3', tier: 2, wood: 4, stone: 2 },
-  { id: 'spear', tier: 3, wood: 2, stone: 1 },
-  { id: 'bow', tier: 3, wood: 3, stone: 0 },
-  { id: 'arrows', tier: 3, wood: 1, stone: 1, count: 6 },
-];
 // Keep Collect outside the workbench prompt and away from spawn.
 const stones = [
   [2.7, 4], [-5, 0], [3, -3], [5.5, -5], [-6.7, 3],
@@ -84,6 +57,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
 
   function removePlayer(peer) {
     participants.delete(peer);
+    releaseRabbit(peer);
     if (peer.bodyId != null) owners.set(peer.bodyId, null);
     releaseBodies(peer);
     for (const [id, owner] of owners) {
@@ -103,7 +77,9 @@ export function createSession(tls, now = () => performance.now(), populate = spa
   }
 
   let startedAt = null;
-  let daysSurvived = null;
+  let result = null;
+  let camp = new Camp();
+  let sites = [];
   let lastTick = 0;
   let trees = [];
   let mounds = [];
@@ -123,29 +99,36 @@ export function createSession(tls, now = () => performance.now(), populate = spa
   const owners = new Map();
   const pickupLocks = new Map();
 
-  function spawnPlayer(peer) {
+  function spawnPlayer(peer, point) {
     hunt.escape(peer.id);
     peer.line = null;
-    peer.x = 0;
-    peer.z = 5;
+    // Spread initial players out so everyone can see the group at Start.
+    const positions = [[0, 5], [-1.45, 2], [1.45, 2], [-3.6, 4], [3.5, 5]];
+    const [x, z] = positions[[...participants].indexOf(peer) % positions.length];
+    peer.x = point?.x ?? x;
+    peer.z = point?.z ?? z;
     peer.y = 0;
     peer.yaw = 0;
     peer.lastWildlife = null;
-    peer.exposed = false;
+    peer.exposed = !camp.safe(peer);
   }
 
   function resetPlayer(peer) {
     peer.bodyId = null;
     peer.nextAttack = 0;
+    peer.protectedUntil = 0;
+    peer.hunger = 100;
     peer.health = 100;
     spawnPlayer(peer);
   }
 
-  function start() {
+  function start(short) {
     startedAt = now();
-    daysSurvived = null;
+    result = null;
+    camp = new Camp(short);
     lastTick = 0;
     built.clear();
+    built.add('axe');
     arrows = 0;
     shots.clear();
     owners.clear();
@@ -153,12 +136,13 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     trees = generateTrees(mapTier);
     animals = populate(trees);
     hunt = new NightHunt();
-    ponds = generatePonds(mapTier, [...trees, ...animals]);
-    mounds = generateMounds(mapTier, trees, ponds);
-    boulders = generateBoulders(mapTier, trees, ponds, mounds);
+    sites = generateSites(trees, animals);
+    const obstacles = [...trees, ...sites];
+    ponds = generatePonds(mapTier, [...obstacles, ...animals]);
+    mounds = generateMounds(mapTier, obstacles, ponds);
+    boulders = generateBoulders(mapTier, obstacles, ponds, mounds);
     lastMove = startedAt;
     drops = [...stones];
-    dropWood(trees, drops, owners);
     for (const peer of participants) {
       if (peer.socket) resetPlayer(peer);
       else participants.delete(peer);
@@ -168,7 +152,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
 
   function harvest(deposits, kind, tool, x, z) {
     if (!built.has(tool)) return;
-    const deposit = deposits.find(m => Math.hypot(m.x - x, m.z - z) <= 2.5);
+    const deposit = deposits.find(m => radius(m) <= camp.edge && Math.hypot(m.x - x, m.z - z) <= 2.5);
     if (!deposit) return;
     const angle = Math.atan2(z - deposit.z, x - deposit.x);
     const id = drops.length;
@@ -181,24 +165,126 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     publish();
   }
 
-  function craft(peer, id, x, z) {
+  function pay(peer, cost) {
+    const payment = [];
+    for (const kind of ['wood', 'stone', 'clay']) {
+      let remaining = cost[kind] ?? 0;
+      if (!remaining) continue;
+      for (const [id, owner] of owners) {
+        if (owner !== peer || drops[id].kind !== kind) continue;
+        payment.push(id);
+        if (--remaining === 0) break;
+      }
+      if (remaining) return false;
+    }
+    for (const id of payment) owners.set(id, null);
+    return true;
+  }
+
+  function craft(peer, request) {
+    const { id, targetX, targetZ } = request;
     const recipe = recipes.find(entry => entry.id === id);
     if (!recipe || recipe.tier > tier() || built.has(id)) return;
-    if (Math.hypot(x - bench.x, z - bench.z) > bench.radius) return;
-    const payment = [];
-    const needed = { wood: recipe.wood, stone: recipe.stone, clay: recipe.clay ?? 0 };
-    for (const [item, owner] of owners) {
-      const kind = drops[item].kind;
-      if (owner === peer && needed[kind] > 0) {
-        payment.push(item);
-        needed[kind]--;
+    if (recipe.place) {
+      const point = { x: targetX, z: targetZ };
+      if (!Number.isFinite(targetX) || !Number.isFinite(targetZ)
+          || distance(peer, point) > 3 || !camp.canPlace(point, [...trees, ...ponds, ...mounds])) {
+        return note(peer, 'Find open ground 6–11 m from the fire');
+      }
+      if (!pay(peer, recipe)) return note(peer, 'Gather more materials');
+      camp.place(id, point);
+      note(peer, id[0].toUpperCase() + id.slice(1) + ' built', { placed: true });
+    } else {
+      if (distance(peer, bench) > bench.radius || !pay(peer, recipe)) return;
+      if (id === 'arrows') arrows += recipe.count;
+      else if (id === 'bandage') camp.bandages++;
+      else built.add(id);
+    }
+    publish();
+  }
+
+  function note(peer, text, extra) {
+    peer.socket.send(JSON.stringify({ type: 'note', text, ...extra }));
+  }
+
+  function announce(text) {
+    broadcast({ type: 'note', text });
+  }
+
+  function visible(point) {
+    return radius(point) <= camp.edge;
+  }
+
+  function handleTree(peer, planting) {
+    const tree = trees.find(t => visible(t) && distance(peer, t) <= 2.5);
+    if (!tree) return;
+    if (planting) {
+      if (!plant(tree, lastTick)) return;
+    } else {
+      const time = now();
+      const before = drops.length;
+      if (!chop(tree, camp.chops, lastTick, drops, time - startedAt, camp.edge)) return;
+      peer.nextAttack = time + 350;
+      for (let id = before; id < drops.length; id++) {
+        pickupLocks.set(id, { until: time + 750 });
       }
     }
-    if (needed.wood || needed.stone || needed.clay) return;
-    for (const item of payment) owners.set(item, null);
-    if (id === 'arrows') arrows += recipe.count;
-    else built.add(id);
     publish();
+  }
+
+  function feed(peer) {
+    if (radius(peer) > 3 || (camp.tier === mapTier && camp.capacity - camp.fuel < 30)) return;
+    if (!pay(peer, { wood: 1 })) return note(peer, 'Chop a pine for firewood');
+    const tier = camp.tier;
+    camp.feed();
+    if (camp.tier > tier) announce('Fire tier ' + camp.tier + ' · Forest open to ' + camp.edge + ' m');
+    for (const player of participants) {
+      if (player.health && player.socket) checkCamp(player);
+    }
+    publish();
+  }
+
+  function cook(peer) {
+    const baking = built.has('brick_oven') && distance(peer, oven) <= 2.5;
+    if (!baking && (!camp.fuel || radius(peer) > 3)) return;
+    for (const [id, owner] of owners) {
+      if (owner !== peer || drops[id].kind !== 'fish') continue;
+      owners.set(id, null);
+      const before = camp.meals;
+      camp.cook(drops[id].quality, baking);
+      announce('Dinner ready! +' + (camp.meals - before) + ' shared meals');
+      return publish();
+    }
+  }
+
+  function visit(peer, id) {
+    if (!Number.isSafeInteger(id)) return;
+    const site = sites[id];
+    if (!site || site.id !== id || site.tier > camp.tier || site.open || site.saved
+        || site.carrier || distance(peer, site) > 2.5) return;
+    if (site.kind === 'rabbit') {
+      if (sites.some(s => s.carrier === peer.id)) return;
+      site.carrier = peer.id;
+      announce('Player ' + peer.id + ' found ' + site.name + '!');
+      checkCamp(peer);
+    } else {
+      site.open = true;
+      camp.chests++;
+      camp.bandages++;
+      camp.meals += 2;
+      if (site.gear) camp.gear.push(site.gear);
+      announce((site.gear ?? 'Cache') + ' · +2 meals · +1 bandage');
+    }
+    publish();
+  }
+
+  function releaseRabbit(peer) {
+    const rabbit = sites.find(site => site.carrier === peer.id);
+    if (rabbit) {
+      delete rabbit.carrier;
+      rabbit.x = peer.x;
+      rabbit.z = peer.z;
+    }
   }
 
   function broadcast(event) {
@@ -213,16 +299,27 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     target.health = (target.health ?? (target.kind === 'bear' ? 3 : 2)) - 1;
     if (!target.health) {
       if (target === hunt.deer) hunt.deer = null;
+      else if (camp.raiders.includes(target)) camp.raiders.splice(camp.raiders.indexOf(target), 1);
       else animals.splice(animals.indexOf(target), 1);
     }
     broadcast({ type: 'hit', id: target.id, killed: !target.health });
   }
 
+  function targets() {
+    const active = [...animals.filter(a => visible(a.home)), ...camp.raiders];
+    if (hunt.deer && !hunt.deer.gentle) active.push(hunt.deer);
+    return active;
+  }
+
   function attack(peer, { weapon, yaw, range }) {
     const time = now();
     if (time < peer.nextAttack || !built.has(weapon) || !Number.isFinite(yaw)) return;
-    if (weapon === 'spear') {
-      strike(spearTarget(peer, yaw, hunt.deer ? [...animals, hunt.deer] : animals));
+    if (weapon === 'axe') {
+      const wolf = camp.raiders.find(w => distance(w, peer) <= 3);
+      if (!wolf) return handleTree(peer, false);
+      strike(wolf);
+    } else if (weapon === 'spear') {
+      strike(spearTarget(peer, yaw, targets()));
     } else if (weapon === 'bow') {
       if (!arrows || !Number.isFinite(range) || range < 1 || range > 18) return;
       const shot = { id: ++nextShot, ...launch(peer, yaw, range) };
@@ -233,11 +330,11 @@ export function createSession(tls, now = () => performance.now(), populate = spa
   }
 
   const flightTimer = setInterval(() => {
-    if (!shots.size || startedAt === null || daysSurvived !== null) return;
+    if (!shots.size || startedAt === null || result) return;
     const time = now();
     for (const shot of shots) {
       const impact = advance(shot, (time - shot.start) / 1000,
-        hunt.deer ? [...animals, hunt.deer] : animals, trees, boulders);
+        targets(), trees, boulders);
       if (impact) {
         shots.delete(shot);
         broadcast({ type: 'impact', id: shot.id });
@@ -296,6 +393,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     for (const peer of participants) {
       if (peer.health || peer.bodyId != null) continue;
       releaseBodies(peer);
+      releaseRabbit(peer);
       peer.line = null;
       hunt.escape(peer.id);
       peer.bodyId = drops.length;
@@ -303,45 +401,104 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     }
   }
 
+  function revive(body, field) {
+    const player = [...participants].find(p => p.id === body.playerId);
+    if (!player || player.bodyId !== body.id) return;
+    owners.set(body.id, null);
+    player.bodyId = null;
+    player.health = field ? 60 : 100;
+    player.hunger = Math.max(40, player.hunger);
+    player.protectedUntil = lastTick + 8;
+    spawnPlayer(player, field ? body : null);
+    announce('Player ' + player.id + ' is back!');
+  }
+
+  function help(peer, bandage) {
+    const body = drops.find(d => d.kind === 'body' && !owners.has(d.id) && distance(peer, d) <= pickupRadius);
+    if (!body) return;
+    if (camp.safe(body)) revive(body, false);
+    else if (bandage && camp.bandages) {
+      camp.bandages--;
+      revive(body, true);
+    } else if (!bandage) owners.set(body.id, peer);
+    else return;
+    publish();
+  }
+
+  function checkCamp(peer) {
+    peer.exposed = !camp.safe(peer);
+    if (peer.exposed) return false;
+    hunt.escape(peer.id);
+    let changed = false;
+    for (const [id, owner] of owners) {
+      if (owner === peer && drops[id].kind === 'body') {
+        revive(drops[id], false);
+        changed = true;
+      }
+    }
+    const rabbit = sites.find(s => s.carrier === peer.id);
+    if (rabbit) {
+      delete rabbit.carrier;
+      rabbit.saved = true;
+      camp.rescued++;
+      announce(rabbit.name + ' is safe! +1 day each dawn');
+      changed = true;
+    }
+    return changed;
+  }
+
   function worldTick() {
-    if (startedAt === null || daysSurvived !== null) return;
+    if (startedAt === null || result) return;
     const seconds = Math.floor((now() - startedAt) / 1000);
-    const previous = nightTicks(lastTick);
-    const ticks = nightTicks(seconds) - previous;
-    const sunrise = Math.floor(seconds / cycleSeconds) > Math.floor(lastTick / cycleSeconds);
-    lastTick = seconds;
-    if (!ticks && !sunrise) return;
-    let damage = 0;
+    if (seconds <= lastTick) return;
+    let changed = false;
+    // Run in order so a late timer can't grant dawn healing after a wipe.
+    while (lastTick < seconds) {
+      lastTick++;
+      const players = [...participants].filter(p => p.socket && p.health);
+      const lit = camp.fuel > 0;
+      if (camp.tick(lastTick, players)) changed = true;
+      if (grow(trees, lastTick)) changed = true;
+      if (lit && !camp.fuel) {
+        for (const peer of players) peer.exposed = true;
+        changed = true;
+      }
+      if (players.some(p => !p.health)) {
+        recordDeaths();
+        changed = true;
+        if (![...participants].some(p => p.health)) break;
+      }
+      if (lastTick % cycleSeconds === 0) {
+        camp.sunrise(built.has('bed'));
+        // A player who spends every starter rock on traps must still be
+        // able to craft a pickaxe. Never duplicate a held or dropped stone.
+        for (const stone of stones) {
+          if (owners.get(stone.id) === null) {
+            owners.delete(stone.id);
+            drops[stone.id] = stone;
+          }
+        }
+        if (built.has('bed')) {
+          for (const peer of players) {
+            if (peer.health && camp.safe(peer)) peer.health = Math.min(100, peer.health + 25);
+          }
+        }
+        changed = true;
+        if (camp.won) {
+          result = 'won';
+          break;
+        }
+      }
+    }
+    if (changed) return publish();
+    // No terrain or inventories on the one-second clock.
     for (const peer of participants) {
-      if (peer.exposed && peer.health > 0) {
-        const taken = Math.min(peer.health, ticks * damagePerTick);
-        peer.health -= taken;
-        damage = Math.max(damage, taken);
+      if (peer.socket?.readyState === WebSocket.OPEN) {
+        peer.socket.send(JSON.stringify({
+          type: 'vitals', elapsedMs: now() - startedAt,
+          fuel: camp.fuel, health: peer.health, hunger: peer.hunger,
+        }));
       }
-    }
-    if (damage) recordDeaths();
-    let revived = false;
-    const before = drops.length;
-    if (sunrise) {
-      dropWood(trees, drops, owners);
-      // A rescue still requires someone to survive the final night tick.
-      if ([...participants].some(peer => peer.health > 0)) {
-        for (const peer of participants) {
-          if (peer.bodyId == null || !drops[peer.bodyId].ready) continue;
-          owners.set(peer.bodyId, null);
-          resetPlayer(peer);
-          revived = true;
-        }
-      }
-      if (built.has('bed')) {
-        for (const peer of participants) {
-          if (peer.socket && peer.health > 0 && !peer.exposed) peer.health = Math.min(100, peer.health + 25);
-        }
-      }
-    }
-    // If a delayed tick wipes the team, score the last lethal hit, even after sunrise.
-    if (damage || revived || drops.length !== before || (sunrise && built.has('bed'))) {
-      publish(Math.floor((previous + damage / damagePerTick - 1) / nightSeconds));
     }
   }
 
@@ -356,7 +513,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     }
   }
 
-  function publish(lossDays) {
+  function publish() {
     const online = [...participants].filter(peer => peer.socket);
     const players = online.map(peer => peer.id);
     const offline = [...participants].filter(peer => !peer.socket && peer.health > 0)
@@ -364,13 +521,21 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     const living = online.filter(peer => peer.health > 0).length;
     if (!participants.size) {
       startedAt = null;
-      daysSurvived = null;
-    } else if (!living && !offline.length && daysSurvived === null) {
-      daysSurvived = lossDays ?? Math.floor((now() - startedAt) / (cycleSeconds * 1000));
+      result = null;
+    } else if (!living && !offline.length && !result) {
+      result = 'lost';
     }
-    const phase = startedAt === null ? 'lobby' : daysSurvived === null ? 'game' : 'lost';
+    const phase = startedAt === null ? 'lobby' : result ?? 'game';
     const elapsedMs = phase === 'game' ? now() - startedAt : undefined;
     const items = phase === 'game' ? drops.filter(item => !owners.has(item.id)) : undefined;
+    const world = items && {
+      trees: trees.filter(visible), ponds: ponds.filter(p => p.tier <= camp.tier),
+      mounds: mounds.filter(visible), boulders: boulders.filter(visible),
+      sites: sites.filter(site => site.tier <= camp.tier),
+      fireTier: camp.tier, mapTier: camp.tier, camp: camp.snapshot(built.has('bed')),
+      team: online.filter(p => p.health).map(carrierPose), living,
+      workbench: { ...bench, recipes, ...(tier() === 3 && { arrows }), tier: tier(), built: [...built] },
+    };
     for (const peer of participants) {
       if (peer.socket?.readyState === WebSocket.OPEN) {
         const carrier = owners.get(peer.bodyId);
@@ -389,14 +554,13 @@ export function createSession(tls, now = () => performance.now(), populate = spa
           ...(peer.token && { token: peer.token }),
           ...(offline.length && { offline }),
           ...(items && {
-            trees, ponds, mounds, boulders, fireTier, mapTier, health: peer.health, living,
+            ...world, health: peer.health, hunger: peer.hunger,
             ...(peer.bodyId != null && {
-              rescue: drops[peer.bodyId].ready ? 'safe' : carrier ? 'carried' : 'waiting',
+              rescue: carrier ? 'carried' : 'waiting',
               ...(watching && { carrier: carrierPose(carrier) }),
             }),
-            workbench: { ...bench, recipes, ...(tier() === 3 && { arrows }), tier: tier(), built: [...built] },
           }),
-          ...(phase === 'lost' && { daysSurvived }),
+          ...(result && { daysSurvived: camp.days, camp: camp.snapshot(built.has('bed')) }),
           items, inventory, nextFish, pickupRadius: items ? pickupRadius : undefined,
         }));
         if (items && watching && carrier.lastWildlife) peer.socket.send(carrier.lastWildlife);
@@ -406,16 +570,19 @@ export function createSession(tls, now = () => performance.now(), populate = spa
 
   room.on('connection', (socket, req) => {
     expireOffline();
+    worldTick();
     const resume = new URLSearchParams(req.url.split('?')[1]).get('resume');
     let peer = resume && [...participants].find(player => player.token === resume);
     if (peer) {
       // A phone may reconnect before the old connection misses its next ping.
       peer.socket?.terminate();
+      releaseRabbit(peer);
+      releaseBodies(peer);
       spawnPlayer(peer);
     } else {
       peer = { id: nextId++, token: resume ? randomUUID() : undefined };
-      resetPlayer(peer);
       participants.add(peer);
+      resetPlayer(peer);
     }
     peer.socket = socket;
     socket.alive = true;
@@ -425,65 +592,79 @@ export function createSession(tls, now = () => performance.now(), populate = spa
       if (binary || peer.socket !== socket) return;
       const message = data.toString();
       if (startedAt === null) {
-        if (peer === participants.values().next().value && message === 'start') start();
+        if (peer === participants.values().next().value && ['start', 'start_short'].includes(message)) {
+          start(message === 'start_short');
+        }
         return;
       }
 
-      if (daysSurvived !== null) {
-        if (message === 'restart') start();
+      if (result) {
+        if (message === 'restart') start(camp.short);
         return;
       }
       worldTick();
-      if (!peer.health) return;
+      if (!peer.health || result) return;
 
       // Positions come from local movement. Ownership and stack counts stay on the server.
       let request;
       try { request = JSON.parse(message); } catch { return; }
-      if (!['attack', 'pickup', 'collect', 'carry', 'dig', 'mine', 'position', 'drop', 'craft', 'cast', 'hook', 'cancel'].includes(request?.type)) return;
+      if (!request) return;
       const { x, z } = request;
-      if (!Number.isFinite(x) || !Number.isFinite(z)) return;
-      if (request.type === 'attack') {
-        if (Math.hypot(x - peer.x, z - peer.z) > 2) return;
-        return attack(peer, request);
-      }
-      if (request.type === 'dig') return harvest(mounds, 'clay', 'shovel', x, z);
-      if (request.type === 'mine') return harvest(boulders, 'stone', 'pickaxe', x, z);
-      if (request.type === 'craft') return craft(peer, request.id, x, z);
-      if (['position', 'cast', 'hook', 'cancel'].includes(request.type)) {
-        if (Math.hypot(x, z) > mapTier * 30) return;
+      if (!Number.isFinite(x) || !Number.isFinite(z) || radius(request) > camp.edge) return;
+      if (request.type === 'position') {
+        const before = carrierPose(peer);
         peer.x = x;
         peer.z = z;
-        if (request.type === 'position') {
-          if (Number.isFinite(request.y)) peer.y = Math.min(2, Math.max(0, request.y));
-          if (Number.isFinite(request.yaw)) peer.yaw = request.yaw % (2 * Math.PI);
-          relayToPassengers(peer, JSON.stringify({ type: 'carrier', ...carrierPose(peer) }));
-        }
-        peer.exposed = Math.hypot(x, z) > safeRadius;
-        if (!peer.exposed) hunt.escape(peer.id);
+        if (Number.isFinite(request.y)) peer.y = Math.min(2, Math.max(0, request.y));
+        if (Number.isFinite(request.yaw)) peer.yaw = request.yaw % (2 * Math.PI);
+        if (checkCamp(peer)) publish();
         checkLine(peer, now());
-        if (request.type === 'cancel' && peer.line) return fishingUpdate(peer, 'idle');
-        if (request.type === 'hook') return hook(peer);
-        if (request.type === 'cast' && !peer.line && built.has('fishing_pole')) {
-          peer.line = cast(ponds, peer, request.targetX, request.targetZ, now());
-          if (!peer.line) return fishingUpdate(peer, 'idle', { note: 'Aim at pond water' });
-          fishingUpdate(peer, 'cast', { x: peer.line.x, z: peer.line.z });
+        if (x === before.x && z === before.z && peer.y === before.y && peer.yaw === before.yaw) return;
+        const packet = JSON.stringify({ type: 'pose', ...carrierPose(peer) });
+        for (const other of participants) {
+          if (other !== peer && other.socket?.readyState === WebSocket.OPEN) other.socket.send(packet);
         }
         return;
       }
-      if (request.type === 'carry' || (request.type === 'drop' && request.kind === 'body')) {
-        // Allow for a step between position reports and dropping a meter ahead.
-        if (Math.hypot(x - peer.x, z - peer.z) > 2) return;
+      // Allow a step between position reports and dropping a meter ahead.
+      if (distance(request, peer) > 2) return;
+      switch (request.type) {
+        case 'attack': return attack(peer, request);
+        case 'plant': return handleTree(peer, true);
+        case 'feed': return feed(peer);
+        case 'cook': return cook(peer);
+        case 'eat':
+          if (radius(peer) <= 4 && camp.eat(peer)) publish();
+          return;
+        case 'visit': return visit(peer, request.id);
+        case 'bandage': return help(peer, true);
+        case 'carry': return help(peer, false);
+        case 'dig': return harvest(mounds, 'clay', 'shovel', peer.x, peer.z);
+        case 'mine': return harvest(boulders, 'stone', 'pickaxe', peer.x, peer.z);
+        case 'craft': return craft(peer, request);
+        case 'cancel':
+          if (peer.line) fishingUpdate(peer, 'idle');
+          return;
+        case 'hook':
+          checkLine(peer, now());
+          return hook(peer);
+        case 'cast':
+          if (peer.line || !built.has('fishing_pole')) return;
+          peer.line = cast(ponds.filter(p => p.tier <= camp.tier), peer, request.targetX, request.targetZ, now());
+          if (!peer.line) return fishingUpdate(peer, 'idle', { note: 'Aim at pond water' });
+          return fishingUpdate(peer, 'cast', { x: peer.line.x, z: peer.line.z });
+        case 'pickup': case 'collect': case 'drop': break;
+        default: return;
       }
       if (request.type === 'drop') {
-        if (Math.hypot(x, z) > mapTier * 30) return;
         for (const [id, owner] of owners) {
           if (owner !== peer || drops[id].kind !== request.kind) continue;
           owners.delete(id);
-          // A collected log no longer counts against its tree's sunrise harvest.
-          const { tree, origin, smallRock, ...item } = drops[id];
+          const { origin, smallRock, ...item } = drops[id];
           drops[id] = { ...item, x, z };
-          if (item.kind === 'body') drops[id].ready = Math.hypot(x, z) <= safeRadius;
-          else pickupLocks.set(id, { player: peer.id, until: now() + 2000 });
+          if (item.kind === 'body') {
+            if (camp.safe(drops[id])) revive(drops[id], false);
+          } else pickupLocks.set(id, { player: peer.id, until: now() + 2000 });
           publish();
           break;
         }
@@ -491,9 +672,9 @@ export function createSession(tls, now = () => performance.now(), populate = spa
       }
       const before = owners.size;
       for (const item of drops) {
-        const action = item.kind === 'body' ? 'carry' : item.smallRock ? 'collect' : 'pickup';
-        if (action !== request.type || item.ready) continue;
-        if (!owners.has(item.id) && Math.hypot(x - item.x, z - item.z) <= pickupRadius) {
+        const action = item.smallRock ? 'collect' : 'pickup';
+        if (action !== request.type || item.kind === 'body') continue;
+        if (!owners.has(item.id) && distance(peer, item) <= pickupRadius) {
           const lock = pickupLocks.get(item.id);
           if (lock && (!lock.player || lock.player === peer.id) && now() < lock.until) continue;
           pickupLocks.delete(item.id);
@@ -505,7 +686,9 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     });
     socket.on('close', () => {
       if (peer.socket !== socket) return;
-      if (peer.token && startedAt !== null && daysSurvived === null) {
+      if (peer.token && startedAt !== null && !result) {
+        releaseRabbit(peer);
+        releaseBodies(peer);
         peer.socket = null;
         peer.exposed = false;
         peer.expiresAt = now() + graceMs;
@@ -533,16 +716,20 @@ export function createSession(tls, now = () => performance.now(), populate = spa
   }, 5000);
 
   function wildlifeTick() {
-    if (startedAt === null || daysSurvived !== null) return;
+    if (startedAt === null || result) return;
     const time = now();
     const players = [...participants].filter(p => p.health && p.socket?.readyState === WebSocket.OPEN);
     const delta = Math.min(0.25, (time - lastMove) / 1000);
     const elapsed = time - startedAt;
     const cycle = Math.floor(elapsed / (cycleSeconds * 1000));
     const nightStart = startedAt + (cycle * cycleSeconds + daySeconds) * 1000;
-    const damaged = stepAnimals(animals, players, time, delta);
-    const deerHit = hunt.step(players, time, delta, time >= nightStart ? nightStart : null, safeRadius, trees, ponds);
-    const wildlife = hunt.deer ? [...animals, hunt.deer] : animals;
+    const vulnerable = players.filter(p => lastTick >= p.protectedUntil);
+    const wildlife = animals.filter(a => visible(a.home));
+    const damaged = stepAnimals(wildlife, vulnerable, time, delta);
+    const deerHit = hunt.step(vulnerable, time, delta, time >= nightStart ? nightStart : null,
+      camp.safeRadius, trees, ponds, cycle === 0, camp.edge);
+    wildlife.push(...camp.raiders);
+    if (hunt.deer) wildlife.push(hunt.deer);
     lastMove = time;
     if (damaged || deerHit) {
       recordDeaths();

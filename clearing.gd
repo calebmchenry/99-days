@@ -2,6 +2,7 @@ extends Node3D
 
 signal safety_changed(ground: Vector2)
 
+signal interact(kind: String, extra: Dictionary)
 signal pickup_requested(ground: Vector2)
 signal carry_requested(ground: Vector2)
 signal collect_requested(ground: Vector2)
@@ -15,8 +16,20 @@ var reveal_radius := METERS_PER_TIER
 var safe_radius := START_SAFE_RADIUS
 var safe_ring := MultiMeshInstance3D.new()
 var fog := ShaderMaterial.new()
+var canopy := ShaderMaterial.new()
 var rings: Array[Node3D] = []
 var controls := preload("res://controls.gd").new()
+var hud := preload("res://trail_hud.gd").new()
+var outposts := preload("res://outposts.gd").new()
+var fire := preload("res://campfire.gd").new()
+var camp: Dictionary = {}
+var sites: Array = []
+var mound_data: Array = []
+var local_id := 1
+var teammates := {}
+var poses := {}
+var hunger := 100
+var hp := 100
 var shop := preload("res://workbench.gd").new()
 var bench: Node3D
 var bed: Node3D
@@ -39,6 +52,14 @@ const Fishing := preload("res://fishing.gd")
 var fishing := Fishing.new()
 var ponds: Array = []
 var trees: Array = []
+var forest_batch := Node3D.new()
+var water_batch := Node3D.new()
+var axe := Node3D.new()
+var swing_time := 0.0
+var near_tree := {}
+var near_site := {}
+var fallen := {}
+var sprint := 5.0
 var spear := Node3D.new()
 var bow := Node3D.new()
 var flights := {}
@@ -57,8 +78,13 @@ func _ready() -> void:
 	add_child(fishing)
 	controls.fish.connect(fishing.use_pole)
 	controls.put_away.connect(func(): fishing.request.emit("cancel", Vector3.ZERO))
-	shop.ponds = ponds
+	add_child(outposts)
 	add_child(controls)
+	add_child(hud)
+	controls.map_tapped.connect(hud.open)
+	controls.cancel_build.connect(outposts.cancel_build)
+	shop.blueprint.connect(outposts.start_build)
+	shop.shopping.connect(func(active): hud.visible = not active)
 	add_child(shop)
 	shop.shopping.connect(controls.set_shopping)
 	controls.orbit.connect(_orbit)
@@ -69,7 +95,7 @@ func _ready() -> void:
 	var avatar := Node3D.new()
 	player.add_child(avatar)
 	avatar.position.y = 0.9
-	_avatar(avatar)
+	_avatar(avatar, local_id)
 	_weapons()
 	controls.swing.connect(_thrust)
 	add_child(camera)
@@ -82,7 +108,10 @@ func _ready() -> void:
 	sun.rotation_degrees = Vector3(-52, -35, 0)
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 40
-	add_child(preload("res://campfire.gd").new())
+	add_child(fire)
+	canopy.shader = preload("res://canopy.gdshader")
+	add_child(forest_batch)
+	add_child(water_batch)
 	_landscape()
 	_forest()
 	_build_ponds()
@@ -93,12 +122,76 @@ func _ready() -> void:
 	_follow()
 
 
-func _avatar(parent: Node3D) -> void:
+func player_color(id: int) -> Color:
+	return Color(["ffb348", "53d9ec", "fb87b4", "ace254", "c99cff", "ff775c"][(id - 1) % 6])
+
+
+func _avatar(parent: Node3D, id: int) -> void:
 	var pill := CapsuleMesh.new()
 	pill.height = 1.8
 	pill.radius = PLAYER_RADIUS
-	_mesh(parent, pill, Vector3.ZERO, Color("ffb348"))
-	_mesh(parent, _cylinder(0.44, 0.44, 0.15, 32), Vector3.UP * 0.29, Color("be4930"))
+	var color := player_color(id)
+	_mesh(parent, pill, Vector3.ZERO, color)
+	_mesh(parent, _cylinder(0.44, 0.44, 0.15, 32), Vector3.UP * 0.29, color.darkened(0.42))
+	for x in [-0.15, 0.15]:
+		_box(parent, Vector3(0.08, 0.11, 0.05), Vector3(x, 0.08, -0.4), "142932")
+
+
+func sync_team(team: Array, spawning: bool) -> void:
+	var online := {}
+	for pose in team:
+		var id := int(pose.id)
+		if id == local_id or id == carrier_id:
+			if spawning:
+				player.position = Vector3(pose.x, pose.y, pose.z)
+				yaw = pose.yaw
+				_follow()
+			continue
+		online[id] = pose
+		if not teammates.has(id):
+			var node := Node3D.new()
+			var avatar := Node3D.new()
+			node.add_child(avatar)
+			avatar.position.y = 0.9
+			_avatar(avatar, id)
+			var name_tag := Label3D.new()
+			name_tag.text = "Player %d" % id
+			name_tag.modulate = player_color(id).lightened(0.35)
+			name_tag.position.y = 2.18
+			name_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			name_tag.font_size = 52
+			name_tag.outline_size = 12
+			name_tag.no_depth_test = true
+			name_tag.visibility_range_end = 25
+			node.add_child(name_tag)
+			node.position = Vector3(pose.x, pose.y, pose.z)
+			add_child(node)
+			teammates[id] = node
+	for id in teammates.keys():
+		if not online.has(id):
+			teammates[id].queue_free()
+			teammates.erase(id)
+	poses = online
+	hud.queue_redraw()
+
+
+func pose_update(pose: Dictionary) -> void:
+	var id := int(pose.id)
+	if id == carrier_id:
+		follow_carrier(pose)
+	elif teammates.has(id):
+		poses[id] = pose
+		hud.queue_redraw()
+
+
+func _move_team(delta: float) -> void:
+	var weight := 1.0 - exp(-16.0 * delta)
+	for id in teammates:
+		var member: Node3D = teammates[id]
+		var pose: Dictionary = poses[id]
+		var goal := Vector3(pose.x, pose.y, pose.z)
+		member.position = goal if member.position.distance_to(goal) > 5 else member.position.lerp(goal, weight)
+		member.rotation.y = lerp_angle(member.rotation.y, pose.yaw, weight)
 
 
 func set_light(day: float) -> void:
@@ -129,15 +222,20 @@ func aim_range() -> float:
 
 
 func _follow() -> void:
-	var aiming := controls.selected == "bow" and not carrier_id
+	var aiming := controls.selected == "bow" and not carrier_id and controls.building.is_empty()
 	var height := 2.55 if aiming else 1.1
 	# Keep the center ray on the same torso-height point used by the server.
 	var tilt := -atan2(player.position.y + height - 0.85, aim_range()) if aiming else pitch
 	camera.rotation = Vector3(tilt, yaw, 0)
 	camera.position = player.position + Vector3.UP * height + camera.basis.z * distance
+	var focus := player.position + Vector3.UP
+	canopy.set_shader_parameter("focus", focus)
+	for material in outposts.cutaways.values():
+		material.set_shader_parameter("focus", focus)
 	player.rotation.y = yaw
 	bow.visible = aiming
-	spear.visible = controls.selected == "spear" and not carrier_id
+	spear.visible = controls.selected == "spear" and not carrier_id and controls.building.is_empty()
+	axe.visible = controls.selected == "axe" and not carrier_id and controls.building.is_empty()
 
 
 func _jump() -> void:
@@ -150,6 +248,7 @@ func follow_carrier(pose: Dictionary) -> void:
 	carrier_yaw = pose.yaw
 	if carrier_id != int(pose.id):
 		carrier_id = int(pose.id)
+		hud.hide()
 		controls.hide()
 		controls.set_process_input(false)
 		shop.hide()
@@ -170,8 +269,11 @@ func _physics_process(delta: float) -> void:
 	if ground.distance_squared_to(drop_center) > 25:
 		_refresh_drops(ground)
 	var nearby := _update_drops(ground, delta)
+	_move_team(delta)
+	outposts.track(ground)
 	if not carrier_id:
 		_update_action(nearby, ground)
+		hud.track(ground, yaw)
 	_move_animals(delta)
 	_move_weapons(delta)
 
@@ -180,13 +282,18 @@ func _move_player(delta: float) -> void:
 	var move := controls.movement
 	if move == Vector2.ZERO:
 		move = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
-	if shop.panel.visible:
+	if shop.panel.visible or hud.expanded:
 		move = Vector2.ZERO
 	var ground := Vector2(player.position.x, player.position.z)
-	ground = (ground + move.rotated(-yaw) * 5 * delta).limit_length(reveal_radius - PLAYER_RADIUS)
+	ground = (ground + move.rotated(-yaw) * sprint * delta).limit_length(reveal_radius - PLAYER_RADIUS)
+	near_tree = {}
 	for tree in trees:
 		var trunk := Vector2(tree.x, tree.z)
 		var offset := ground - trunk
+		if offset.length_squared() <= 6.25:
+			near_tree = tree
+		if tree.has("regrow"):
+			continue
 		if offset.length() < PLAYER_RADIUS + 0.32:
 			ground = trunk + offset.normalized() * (PLAYER_RADIUS + 0.32)
 	for rock: Node3D in boulders.values():
@@ -204,25 +311,85 @@ func _move_player(delta: float) -> void:
 	var height := maxf(0, player.position.y + vertical_speed * delta)
 	if height == 0:
 		vertical_speed = 0
+	ground = ground.limit_length(reveal_radius - PLAYER_RADIUS)
 	player.position = Vector3(ground.x, height, ground.y)
-	var outside := ground.length() > safe_radius
+	var outside := not safe_ring.visible or ground.length() > safe_radius
 	if outside != exposed:
 		exposed = outside
 		safety_changed.emit(ground)
 	_follow()
 	fishing.track(player.position, yaw, pitch, ponds, controls.selected == "fishing_pole", delta)
-	shop.track(ground, yaw, reveal_radius)
+
+
+func _request(kind: String) -> void:
+	var extra := {}
+	if kind == "visit":
+		extra.id = near_site.id
+	elif kind == "craft":
+		if not controls.can_place:
+			return
+		extra = {"id": controls.building, "targetX": outposts.target.x, "targetZ": outposts.target.y}
+	interact.emit(kind, extra)
 
 
 func _update_action(nearby: String, ground: Vector2) -> void:
-	if nearby == "body":
-		controls.set_nearby_action("Carry", _carry)
+	var actions := {}
+	near_site = {}
+	for site in sites:
+		if site.get("open", false) or site.has("carrier") or site.get("saved", false):
+			continue
+		if ground.distance_to(Vector2(site.x, site.z)) <= 2.5:
+			near_site = site
+			break
+	var wolf := false
+	for id in animals:
+		if id < -1 and ground.distance_to(Vector2(destinations[id].x, destinations[id].z)) <= 3:
+			wolf = true
+	var label := "Swing" if wolf else "Chop"
+	if not near_tree.is_empty() and not near_tree.has("regrow") and not wolf:
+		label = "Hit %d/%d" % [mini(near_tree.get("hits", 0) + 1, camp.get("chops", 3)), camp.get("chops", 3)]
+	if controls.axe_label != label:
+		controls.axe_label = label
+		controls.queue_redraw()
+		hud.queue_redraw()
+	if not controls.building.is_empty():
+		actions["Place" if controls.can_place else "Move"] = _request.bind("craft")
+	elif nearby == "body":
+		if not fallen.is_empty() and safe_ring.visible and Vector2(fallen.x, fallen.z).length() <= safe_radius:
+			actions["Revive"] = _carry
+		else:
+			actions["Carry"] = _carry
+			if camp.get("bandages", 0) > 0:
+				actions["Bandage"] = _request.bind("bandage")
+	elif not near_site.is_empty():
+		actions["Rescue" if near_site.kind == "rabbit" else "Open"] = _request.bind("visit")
 	elif nearby == "rock":
-		controls.set_nearby_action("Collect", _collect)
-	elif shop.in_range(ground):
-		controls.set_nearby_action("Build", shop.open)
+		actions["Collect"] = _collect
+	elif near_tree.has("regrow") and not near_tree.get("planted", false):
+		actions["Plant"] = _request.bind("plant")
 	else:
+		var at_fire := ground.length() <= 3
+		var at_oven := oven != null and ground.distance_to(Vector2(-3, -2)) <= 2.5
+		var at_bench := shop.in_range(ground)
+		if at_bench and not at_fire:
+			actions["Build"] = shop.open
+		if not camp.is_empty() and at_fire and controls.inventory.get("wood", 0) > 0:
+			if camp.capacity - camp.fuel >= 30 or camp.nextTier:
+				var feed := "Feed" if camp.capacity - camp.fuel >= 30 else "Boost"
+				actions[feed if camp.fuel else "Light"] = _request.bind("feed")
+		if (at_oven or (at_fire and safe_ring.visible)) and controls.inventory.get("fish", 0):
+			actions["Bake" if at_oven else "Cook"] = _request.bind("cook")
+		if ground.length() <= 4 and camp.get("meals", 0) > 0 and (hp < 100 or hunger < 100):
+			actions["Eat"] = _request.bind("eat")
+		if at_bench and actions.size() < 3 and (not at_fire or ground.length() >= 1.8):
+			actions["Build"] = shop.open
+	if actions.is_empty():
 		controls.set_nearby_action()
+	else:
+		var first: String = actions.keys()[0]
+		controls.set_nearby_action(first, actions[first])
+		actions.erase(first)
+	controls.set_extra_actions(actions)
 
 
 func _move_animals(delta: float) -> void:
@@ -258,16 +425,17 @@ func _refresh_drops(ground: Vector2) -> void:
 			continue
 		var id := int(item.id)
 		if not drops.has(id):
-			var drop := _make_drop(item.kind, int(item.get("quality", 1)))
+			var drop := _make_drop(item.kind, int(item.get("quality", 1)), int(item.get("playerId", 1)))
 			if item.kind == "body":
 				drop.set_meta("body", true)
-				drop.set_meta("safe", item.get("ready", false))
+				drop.set_meta("fallen", item)
 				var label := Label3D.new()
 				label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 				label.position.y = 0.9
 				label.text = "Player %d" % item.playerId
-				if drop.get_meta("safe"):
-					label.text += " · Revives at sunrise"
+				label.text += " · Help!"
+				label.modulate = Color("ff8878")
+				label.no_depth_test = true
 				drop.add_child(label)
 			if item.get("smallRock", false):
 				drop.set_meta("small_rock", true)
@@ -286,12 +454,12 @@ func _refresh_drops(ground: Vector2) -> void:
 	drops = remaining
 
 
-func _make_drop(kind: String, quality := 1) -> Node3D:
+func _make_drop(kind: String, quality := 1, id := 1) -> Node3D:
 	var drop := Node3D.new()
 	if kind == "body":
 		var avatar := Node3D.new()
 		drop.add_child(avatar)
-		_avatar(avatar)
+		_avatar(avatar, id)
 		avatar.rotation.z = PI / 2
 		return drop
 	if kind == "fish":
@@ -335,6 +503,7 @@ func _collect() -> void:
 
 func _update_drops(ground: Vector2, delta: float) -> String:
 	var nearby := ""
+	fallen = {}
 	pickup_delay -= delta
 	var time := Time.get_ticks_msec() * 0.001
 	for id in drops:
@@ -342,8 +511,9 @@ func _update_drops(ground: Vector2, delta: float) -> String:
 		if drop.has_meta("body") or drop.has_meta("small_rock"):
 			if ground.distance_to(Vector2(drop.position.x, drop.position.z)) <= pickup_radius:
 				if drop.has_meta("body"):
-					if not drop.get_meta("safe"):
-						nearby = "body"
+					nearby = "body"
+					if fallen.is_empty():
+						fallen = drop.get_meta("fallen")
 				elif nearby.is_empty():
 					nearby = "rock"
 			continue
@@ -373,6 +543,7 @@ func _cylinder(top: float, bottom: float, height: float, sides := 8) -> Cylinder
 	shape.bottom_radius = bottom
 	shape.height = height
 	shape.radial_segments = sides
+	shape.rings = 0
 	return shape
 
 
@@ -387,10 +558,15 @@ func _mesh(parent: Node3D, shape: Mesh, pos: Vector3, color: Color) -> void:
 
 
 # Batch repeated scenery into one draw per shape on mobile.
-func _batch(parent: Node3D, shape: Mesh, transforms: Array[Transform3D], colors: Array[Color]) -> void:
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	shape.material = material
+func _batch(parent: Node3D, shape: Mesh, transforms: Array[Transform3D], colors: Array[Color], view_range := 0.0) -> void:
+	if transforms.is_empty():
+		return
+	if parent == forest_batch:
+		shape.material = canopy
+	elif not shape.material:
+		var material := StandardMaterial3D.new()
+		material.vertex_color_use_as_albedo = true
+		shape.material = material
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	batch.use_colors = true
@@ -401,6 +577,7 @@ func _batch(parent: Node3D, shape: Mesh, transforms: Array[Transform3D], colors:
 		batch.set_instance_color(i, colors[i])
 	var instance := MultiMeshInstance3D.new()
 	instance.multimesh = batch
+	instance.visibility_range_end = view_range
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(instance)
 
@@ -445,6 +622,59 @@ func set_fire_tier(tier: int, map_tier := 0) -> void:
 		rings[i].visible = i < map_tier
 
 
+func sync_land(data: Dictionary) -> void:
+	if data.has("ponds") and ponds != data.ponds:
+		ponds = data.ponds
+		water_batch.queue_free()
+		water_batch = Node3D.new()
+		add_child(water_batch)
+		_build_ponds()
+	if data.has("trees") and trees != data.trees:
+		for tree in data.trees:
+			if tree.has("regrow") and not tree.get("planted", false):
+				for old in trees:
+					if old.x == tree.x and old.z == tree.z and not old.has("regrow"):
+						_fall(tree)
+						break
+		trees = data.trees
+		forest_batch.queue_free()
+		forest_batch = Node3D.new()
+		add_child(forest_batch)
+		_forest()
+	mound_data = data.get("mounds", [])
+	sites = data.get("sites", [])
+	camp = data.get("camp", {})
+	sprint = 5.6 if "Trail boots" in camp.get("gear", []) else 5.0
+	set_fire_tier(int(data.get("fireTier", 1)), int(data.get("mapTier", 0)))
+	set_vitals(data)
+	outposts.sync(sites, camp.get("structures", []))
+
+
+func set_vitals(data: Dictionary) -> void:
+	hunger = int(data.get("hunger", 100))
+	hp = int(data.get("health", 100))
+	if data.has("fuel"):
+		camp.fuel = data.fuel
+	var fuel := int(camp.get("fuel", 90))
+	fire.set_fuel(fuel, fire_tier)
+	safe_ring.visible = fuel > 0
+	hud.queue_redraw()
+
+
+func _fall(tree: Dictionary) -> void:
+	var pine := Node3D.new()
+	add_child(pine)
+	pine.position = Vector3(tree.x, 0, tree.z)
+	_mesh(pine, _cylinder(0.2, 0.32, 2.8), Vector3.UP * 1.4, Color("794831"))
+	for layer in 3:
+		_mesh(pine, _cylinder(0, 1.65 - layer * 0.34, 2.55), Vector3.UP * (2.9 + layer * 0.94),
+				Color("175044").lerp(Color("589754"), layer * 0.42))
+	var fall := pine.create_tween()
+	fall.tween_property(pine, "rotation:z", 1.5 if tree.x < 0 else -1.5, 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	fall.tween_property(pine, "scale", Vector3.ONE * 0.01, 0.2)
+	fall.tween_callback(pine.queue_free)
+
+
 func _forest() -> void:
 	if trees.is_empty():
 		return
@@ -454,9 +684,16 @@ func _forest() -> void:
 	var needles: Array[Color] = []
 	for tree in trees:
 		var base := Vector3(tree.x, 0, tree.z)
+		if tree.has("regrow"):
+			trunks.append(Transform3D(Basis.from_scale(Vector3(1, 0.14, 1)), base + Vector3.UP * 0.19))
+			bark.append(Color("a25d2e"))
+			if tree.get("planted", false):
+				crowns.append(Transform3D(Basis.from_scale(Vector3(0.57, 1.38, 0.57)), base + Vector3.UP * 0.98))
+				needles.append(Color("9aca5d"))
+			continue
 		var height := 1.0 + 0.14 * sin(base.x + base.z)
 		trunks.append(Transform3D(Basis.IDENTITY, base + Vector3.UP * 1.4))
-		bark.append(Color("794831"))
+		bark.append(Color("ffb65a") if tree.has("hits") else Color("794831"))
 		for layer in 3:
 			var width := 1.65 - layer * 0.34
 			var center := base + Vector3.UP * (2.9 + layer * 0.94) * height
@@ -464,8 +701,9 @@ func _forest() -> void:
 			shape = shape.scaled_local(Vector3(width, 2.55 * height, width))
 			crowns.append(Transform3D(shape, center))
 			needles.append(Color("175044").lerp(Color("589754"), layer * 0.42))
-	_batch(self, _cylinder(0.2, 0.32, 2.8), trunks, bark)
-	_batch(self, _cylinder(0, 1, 1), crowns, needles)
+	_batch(forest_batch, _cylinder(0.2, 0.32, 2.8), trunks, bark)
+	if not crowns.is_empty():
+		_batch(forest_batch, _cylinder(0, 1, 1), crowns, needles)
 
 
 func _build_ponds() -> void:
@@ -489,7 +727,7 @@ func _build_ponds() -> void:
 			var glint := Basis.from_scale(Vector3(0.2 + i * 0.025, 1, 0.04))
 			discs.append(Transform3D(glint, pos + Vector3.UP * 0.095))
 			colors.append(water.lightened(0.55))
-	_batch(self, _cylinder(1, 1, 0.012, 40), discs, colors)
+	_batch(water_batch, _cylinder(1, 1, 0.012, 40), discs, colors)
 
 
 func _landscape() -> void:
@@ -512,11 +750,17 @@ func _landscape() -> void:
 	add_child(veil)
 
 
-func _scatter(ring: Node3D, rng: RandomNumberGenerator, inner: float, outer: float) -> void:
+# A ring can surround the camera even if all its grass is far away.
+# Small batches let the renderer cull ground detail by distance and view.
+class GrassTile:
 	var patches: Array[Transform3D] = []
 	var grass: Array[Color] = []
 	var blades: Array[Transform3D] = []
 	var tips: Array[Color] = []
+
+
+func _scatter(ring: Node3D, rng: RandomNumberGenerator, inner: float, outer: float) -> void:
+	var tiles := {}
 	var local_ponds := ponds.filter(func(p): return int(p.tier) == rings.size())
 	for i in int((outer * outer - inner * inner) * 1.3):
 		var angle := rng.randf_range(0, TAU)
@@ -529,19 +773,26 @@ func _scatter(ring: Node3D, rng: RandomNumberGenerator, inner: float, outer: flo
 				break
 		if on_bank:
 			continue
+		var key := Vector2i(floori(pos.x / 24), floori(pos.z / 24))
+		if not tiles.has(key):
+			tiles[key] = GrassTile.new()
+		var tile: GrassTile = tiles[key]
 		var radius := rng.randf_range(0.15, 0.62)
-		patches.append(Transform3D(Basis.from_scale(Vector3(radius, 1, radius)), pos))
-		grass.append(Color("568946").lerp(Color("739f50"), rng.randf()))
+		tile.patches.append(Transform3D(Basis.from_scale(Vector3(radius, 1, radius)), pos))
+		tile.grass.append(Color("568946").lerp(Color("739f50"), rng.randf()))
 		if pos.length() > outer - 1.6:
 			continue
 		for j in range(-1, 2):
 			var height := rng.randf_range(0.11, 0.32)
 			var blade := Basis(Vector3.UP, angle) * Basis(Vector3.FORWARD, j * 0.48)
 			blade = blade.scaled_local(Vector3(0.06, height, 0.06))
-			blades.append(Transform3D(blade, pos + blade.y * 0.5))
-			tips.append(Color("99bb58") if i % 4 else Color("41834e"))
-	_batch(ring, _cylinder(1, 1, 0.018), patches, grass)
-	_batch(ring, _cylinder(0, 1, 1, 4), blades, tips)
+			tile.blades.append(Transform3D(blade, pos + blade.y * 0.5))
+			tile.tips.append(Color("99bb58") if i % 4 else Color("41834e"))
+	var patch := _cylinder(1, 1, 0.018)
+	var tuft := _cylinder(0, 1, 1, 4)
+	for tile: GrassTile in tiles.values():
+		_batch(ring, patch, tile.patches, tile.grass, 56.0)
+		_batch(ring, tuft, tile.blades, tile.tips, 39.0)
 
 
 func _box(parent: Node3D, dimensions: Vector3, pos: Vector3, color: String) -> void:
@@ -585,7 +836,7 @@ func _sync_deposits(nodes: Dictionary, snapshot: Array, kind: String) -> Diction
 
 func sync_workbench(data: Dictionary) -> void:
 	controls.arrows = int(data.workbench.get("arrows", 0))
-	shop.sync(data.workbench, data.inventory, data.items)
+	shop.sync(data.workbench, data.inventory)
 	if not bench:
 		bench = Node3D.new()
 		add_child(bench)
@@ -708,6 +959,11 @@ func _deer() -> Node3D:
 
 
 func _weapons() -> void:
+	player.add_child(axe)
+	axe.position = Vector3(0.52, 0.88, -0.33)
+	_box(axe, Vector3(0.075, 0.91, 0.08), Vector3.UP * 0.33, "98542c")
+	_box(axe, Vector3(0.13, 0.24, 0.43), Vector3(0, 0.71, -0.08), "b1c9d8")
+	_box(axe, Vector3(0.1, 0.32, 0.09), Vector3(0, 0.71, -0.33), "eff3ec")
 	player.add_child(spear)
 	_box(spear, Vector3(0.07, 0.07, 2.2), Vector3.ZERO, "d88a42")
 	_mesh(spear, _cylinder(0, 0.14, 0.4, 5), Vector3.FORWARD * 1.3, Color("c8d9e9"))
@@ -722,6 +978,8 @@ func _weapons() -> void:
 
 
 func _thrust(tool: String) -> void:
+	if tool == "axe" and swing_time <= 0:
+		swing_time = 0.35
 	if tool == "spear" and thrust <= 0:
 		thrust = 0.55
 
@@ -760,6 +1018,8 @@ func combat_event(data: Dictionary) -> void:
 
 
 func _move_weapons(delta: float) -> void:
+	swing_time = maxf(0, swing_time - delta)
+	axe.rotation.x = -0.32 - sin(swing_time / 0.35 * PI) * 1.65
 	thrust = maxf(0, thrust - delta)
 	spear.position = Vector3(0.46, 1, -0.48 - sin(thrust / 0.55 * PI) * 1.02)
 	for flight in flights.values():

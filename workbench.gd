@@ -2,19 +2,25 @@ extends Control
 
 signal craft(id: String)
 signal shopping(active: bool)
+signal blueprint(id: String)
 
 const DETAILS := {
-	"map": "Show supplies on a minimap",
+	"map": "Reveal ponds, supplies and hidden caches",
+	"bandage": "Revive a teammate out in the forest",
+	"wall": "Place a barrier that takes four hits",
+	"trap": "Stop one raiding wolf",
+	"garden": "Grow two shared meals every dawn",
+	"shelter": "Keep rain from draining extra fuel",
 	"fishing_pole": "Aim at water and hook on !",
 	"axe": "Select in inventory to swing",
 	"upgrade": "Unlock bed, tools and brick oven",
 	"upgrade_3": "Unlock spear, bow and arrows",
 	"spear": "Thrust at wildlife within 3 m",
 	"bow": "Drag to aim, tap Shoot",
-	"bed": "Heal 25 HP in camp at dawn",
+	"bed": "+1 day and heal 25 HP at dawn",
 	"pickaxe": "Swing near large rocks for stone",
 	"shovel": "Swing near red mounds for clay",
-	"brick_oven": "Build a brick oven beside camp",
+	"brick_oven": "Cook without fire for one extra meal",
 }
 
 var panel := PanelContainer.new()
@@ -26,11 +32,6 @@ var arrow_recipe := ""
 var origin := Vector2.ZERO
 var radius := 0.0
 var mapped := false
-var ponds := []
-var markers := []
-var player := Vector2.ZERO
-var facing := 0.0
-var map_radius := 30.0
 
 
 func _style(color: String) -> StyleBoxFlat:
@@ -104,11 +105,10 @@ func _toggle(active: bool) -> void:
 	queue_redraw()
 
 
-func sync(bench: Dictionary, inventory: Dictionary, items: Array) -> void:
+func sync(bench: Dictionary, inventory: Dictionary) -> void:
 	origin = Vector2(bench.x, bench.z)
 	radius = bench.radius
 	mapped = "map" in bench.built
-	markers = items
 	title.text = "Workbench  ·  Tier %d" % bench.tier
 	supplies.text = "%d wood · %d stone · %d clay · Builds for all" % [inventory.wood, inventory.stone, inventory.get("clay", 0)]
 	supplies.add_theme_font_size_override("font_size", 14)
@@ -118,7 +118,10 @@ func sync(bench: Dictionary, inventory: Dictionary, items: Array) -> void:
 			var button := _button("")
 			button.add_theme_font_size_override("font_size", 15)
 			button.custom_minimum_size.y = 60
-			button.pressed.connect(craft.emit.bind(id))
+			if recipe.get("place", false):
+				button.pressed.connect(_choose_site.bind(id))
+			else:
+				button.pressed.connect(craft.emit.bind(id))
 			rows.add_child(button)
 			buttons[id] = button
 		var row: Button = buttons[id]
@@ -158,36 +161,11 @@ func set_arrows(count: int) -> void:
 		row.text = arrow_recipe + "\nCamp supply · %d arrows" % count
 
 
-func track(ground: Vector2, yaw: float, extent: float) -> void:
-	if mapped and (player != ground or facing != yaw or map_radius != extent):
-		player = ground
-		facing = yaw
-		map_radius = extent
-		queue_redraw()
+func _choose_site(id: String) -> void:
+	_toggle(false)
+	blueprint.emit(id)
 
 
 func _draw() -> void:
 	if panel.visible:
 		draw_rect(Rect2(Vector2.ZERO, size), Color("051218aa"))
-	elif mapped:
-		draw_set_transform(Vector2(60, 116), facing)
-		draw_circle(Vector2.ZERO, 49, Color("10232beb"))
-		draw_arc(Vector2.ZERO, 49, 0, TAU, 64, Color("b6e6d5"), 2, true)
-		var scale_factor := 46.0 / map_radius
-		var marker_radius := clampf(scale_factor * 1.5, 0.8, 2.0)
-		for item in markers:
-			if item.kind == "body":
-				if not item.get("ready", false):
-					draw_circle(Vector2(item.x, item.z) * scale_factor, 3.5, Color("ff4559"))
-				continue
-			var tint := Color("ffce78") if item.kind == "wood" else Color("bbcdeb")
-			if item.kind == "clay":
-				tint = Color("ff9964")
-			draw_circle(Vector2(item.x, item.z) * scale_factor, marker_radius, tint)
-		for pond in ponds:
-			var water := Color(preload("res://fishing.gd").WATER[int(pond.tier) - 1])
-			var point := Vector2(pond.x, pond.z) * scale_factor
-			draw_circle(point, 3.3, Color("10232b"))
-			draw_circle(point, 2.6, water)
-		draw_circle(Vector2.ZERO, 4, Color("ff702e"))
-		draw_circle(player * scale_factor, 3.5, Color("52ffbf"))

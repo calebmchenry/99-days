@@ -1,10 +1,7 @@
+import { party } from './playtest.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { once, on } from 'node:events';
-import WebSocket from 'ws';
 import { launch, advance, spearTarget } from './combat.js';
-import { createSession } from './session.js';
-import { developmentTLS } from './tls.js';
 
 const origin = { x: 0, y: 0, z: 5 };
 
@@ -28,80 +25,44 @@ test('spear only reaches the closest animal in front', () => {
 });
 
 test('tier 3 shares repeatable ammo, attacks and kills across sockets', { timeout: 5000 }, async t => {
-  const tls = developmentTLS([]);
-  let now = 0;
   const home = { x: 0, z: 3 };
-  const server = createSession(tls, () => now, () => [{ id: 0, kind: 'wolf', home, ...home }]);
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  t.after(() => server.close());
-  async function join() {
-    const socket = new WebSocket('wss://127.0.0.1:' + server.address().port + '/session', { ca: tls.cert });
-    t.after(() => socket.terminate());
-    const events = on(socket, 'message');
-    async function next() {
-      let data;
-      do {
-        data = JSON.parse((await events.next()).value[0]);
-      } while (data.type === 'wildlife');
-      return data;
-    }
-    await next();
-    return { socket, next };
-  }
+  const { join, advance } = await party(t, () => [{ id: 0, kind: 'wolf', home, ...home }]);
   const a = await join();
   const b = await join();
-  await a.next();
-  a.socket.send('start');
-  async function pair(type) {
-    const [first, second] = await Promise.all([a.next(), b.next()]);
-    assert.equal(first.type, type);
-    assert.equal(second.type, type);
-    assert.deepEqual(first.workbench ?? first, second.workbench ?? second);
-    return first;
-  }
-  let state = await pair('session');
-  const craft = id => a.socket.send(JSON.stringify({ type: 'craft', id, x: -2, z: 3.5 }));
-  const shoot = () => a.socket.send(JSON.stringify({ type: 'attack', weapon: 'bow', ...origin, yaw: 0, range: 2 }));
-  while (state.inventory.wood < 18 || state.inventory.stone < 5) {
-    const wood = state.inventory.wood < 18;
-    const item = state.items.find(i => i.kind === (wood ? 'wood' : 'stone'));
-    a.socket.send(JSON.stringify({ type: wood ? 'pickup' : 'collect', x: item.x, z: item.z }));
-    state = await pair('session');
-  }
-  craft('upgrade_3');
-  craft('upgrade');
-  assert.equal((await pair('session')).workbench.tier, 2);
-  craft('bow');
-  craft('arrows');
-  craft('upgrade_3');
-  assert.equal((await pair('session')).workbench.tier, 3);
-  craft('bow');
-  assert.equal((await pair('session')).workbench.arrows, 0);
-  shoot();
-  craft('arrows');
-  assert.equal((await pair('session')).workbench.arrows, 6);
-  shoot();
-  shoot();
-  assert.equal((await pair('arrow')).arrows, 5);
-  now = 600;
-  await pair('impact');
-  assert.equal((await pair('hit')).killed, false);
-  craft('pickaxe');
-  state = await pair('session');
-  const rock = state.boulders[0];
-  for (let i = 0; i < 2; i++) {
-    a.socket.send(JSON.stringify({ type: 'mine', x: rock.x + 2, z: rock.z }));
-    state = await pair('session');
-  }
-  now += 800;
-  const chip = state.items.find(i => i.kind === 'stone');
-  a.socket.send(JSON.stringify({ type: 'pickup', x: chip.x, z: chip.z }));
-  await pair('session');
-  craft('arrows');
-  assert.equal((await pair('session')).workbench.arrows, 11);
-  craft('spear');
-  await pair('session');
-  b.socket.send(JSON.stringify({ type: 'attack', weapon: 'spear', ...origin, yaw: 0 }));
-  assert.equal((await pair('hit')).killed, true);
+  await a.send('start');
+  await a.feed(3);
+  await a.wood(18);
+  await a.stones(5);
+  await a.craft('upgrade_3');
+  await a.craft('upgrade');
+  assert.equal(b.state.workbench.tier, 2);
+  await a.craft('bow');
+  await a.craft('arrows');
+  await a.craft('upgrade_3');
+  assert.equal(b.state.workbench.tier, 3);
+  await a.craft('bow');
+  const shoot = () => a.act('attack', origin, { weapon: 'bow', yaw: 0, range: 2 });
+  await shoot();
+  assert.equal(a.latest('arrow'), undefined);
+  assert.equal(b.state.workbench.arrows, 0);
+  await a.craft('arrows');
+  assert.equal(b.state.workbench.arrows, 6);
+  await shoot();
+  await shoot();
+  assert.equal(b.latest('arrow').arrows, 5);
+  assert.deepEqual(a.latest('arrow'), b.latest('arrow'));
+  await advance(600);
+  await b.wait('impact');
+  assert.equal((await b.wait('hit')).killed, false);
+  await a.craft('pickaxe');
+  const rock = a.state.boulders[0];
+  for (let i = 0; i < 2; i++) await a.act('mine', rock);
+  await advance(800);
+  await a.act('pickup', a.state.items.find(i => i.kind === 'stone'));
+  await a.craft('arrows');
+  assert.equal(b.state.workbench.arrows, 11);
+  await a.craft('spear');
+  await b.act('attack', origin, { weapon: 'spear', yaw: 0 });
+  assert.equal(a.latest('hit').killed, true);
+  assert.deepEqual(a.latest('hit'), b.latest('hit'));
 });

@@ -59,7 +59,8 @@ func _initialize() -> void:
 	pad._touch(1, pad.action_center, false)
 	pad._touch(1, pad._slot_center(0), true)
 	check(actions.back()[0] == "cancel", "Putting away the pole cancels fishing")
-	rig.chime.stop()
+	# Let the audio thread finish the bite cue before tearing down the scene.
+	await create_timer(rig.chime.stream.get_length() + 0.15).timeout
 	game.queue_free()
-	await create_timer(0.2).timeout
+	await create_timer(0.4).timeout
 	quit(1 if failed else 0)

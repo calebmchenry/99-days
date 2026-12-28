@@ -23,4 +23,5 @@ test: web server/node_modules/.package-lock.json
 	"$(GODOT)" --headless --script server/workbench_test.gd
 	"$(GODOT)" --headless --script server/fishing_test.gd
 	"$(GODOT)" --headless --script server/loss_test.gd
+	"$(GODOT)" --headless --script server/adventure_test.gd
 	npm test --prefix server

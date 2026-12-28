@@ -3,6 +3,8 @@ extends Control
 signal orbit(delta: Vector2)
 signal zoom(factor: float)
 signal jump
+signal map_tapped
+signal cancel_build
 signal fish
 signal put_away
 signal swing(tool: String)
@@ -23,8 +25,14 @@ var action_center := Vector2.ZERO
 var nearby_center := Vector2.ZERO
 var nearby_label := ""
 var nearby_action := Callable()
+var extra_actions := {}
+var map_center := Vector2.ZERO
+var building := ""
+var can_place := false
+var axe_label := "Chop"
 var slot_count := SLOT_COUNT
 var slot_spacing := 0.0
+var slot_columns := SLOT_COUNT
 var next_fish := ""
 var fishing_state := "idle"
 var arrows := 0
@@ -55,11 +63,13 @@ func _ready() -> void:
 
 
 func _layout() -> void:
-	var control_y := size.y - (140 if size.x < COMPACT_WIDTH else 84)
+	var compact := size.x < COMPACT_WIDTH
+	var control_y := size.y - (140 if compact else 84)
 	stick_center = Vector2(84, control_y)
 	jump_center = Vector2(size.x - 69, control_y)
 	action_center = jump_center + Vector2(0, -94)
 	nearby_center = action_center + Vector2.LEFT * 86
+	map_center = Vector2(57, 111)
 	_size_slots()
 	_reset()
 
@@ -67,12 +77,17 @@ func _layout() -> void:
 func _size_slots() -> void:
 	slot_count = maxi(SLOT_COUNT, slots.size())
 	var margin := 12 if size.x < COMPACT_WIDTH else 150
-	slot_spacing = minf(62, (size.x - 2 * margin) / slot_count)
+	var width := size.x - 2 * margin
+	# Keep the rescue and late-game slots tappable on narrow screens.
+	slot_columns = SLOT_COUNT if width / slot_count < 43 else slot_count
+	slot_spacing = minf(62, width / slot_columns)
 
 
 func _slot_center(index: int) -> Vector2:
-	var offset := (index - (slot_count - 1) / 2.0) * slot_spacing
-	return Vector2(size.x / 2 + offset, size.y - 42)
+	var extra := index >= slot_columns
+	var count := slot_count - slot_columns if extra else slot_columns
+	var offset := ((index % slot_columns) - (count - 1) / 2.0) * slot_spacing
+	return Vector2(size.x / 2 + offset, size.y - 42 - (slot_spacing + 2 if extra else 0.0))
 
 
 func _cancel_drop() -> void:
@@ -105,6 +120,19 @@ func set_nearby_action(label := "", action := Callable()) -> void:
 		queue_redraw()
 
 
+func _extra_rect(i: int) -> Rect2:
+	var offset := Vector2(-41, 40 if i == 0 else -83)
+	if i == 1 and nearby_center.y < 225:
+		offset = Vector2(-132, -21)
+	return Rect2(nearby_center + offset, Vector2(82, 43))
+
+
+func set_extra_actions(actions: Dictionary) -> void:
+	if extra_actions != actions:
+		extra_actions = actions
+		queue_redraw()
+
+
 func set_shopping(active: bool) -> void:
 	_reset()
 	set_process_input(not active)
@@ -133,6 +161,12 @@ func _input(event: InputEvent) -> void:
 
 # Each contact keeps its role until release, even across the other controls.
 func _touch(id: int, pos: Vector2, pressed: bool) -> void:
+	if pressed:
+		for i in extra_actions.size():
+			if _extra_rect(i).has_point(pos):
+				get_viewport().set_input_as_handled()
+				extra_actions.values()[i].call()
+				return
 	if not pressed:
 		if id == stick_id:
 			stick_id = -1
@@ -144,6 +178,11 @@ func _touch(id: int, pos: Vector2, pressed: bool) -> void:
 		if id == drop_id:
 			_cancel_drop()
 		camera_fingers.erase(id)
+	elif pos.distance_to(map_center) <= 42:
+		get_viewport().set_input_as_handled()
+		map_tapped.emit()
+	elif not building.is_empty() and pos.distance_to(action_center) <= ACTION_RADIUS + 6:
+		cancel_build.emit()
 	elif nearby_action.is_valid() and pos.distance_to(nearby_center) <= ACTION_RADIUS + 6:
 		get_viewport().set_input_as_handled()
 		nearby_action.call()
@@ -205,7 +244,7 @@ func _drag(id: int, pos: Vector2) -> void:
 
 
 func _draw() -> void:
-	if selected == "bow":
+	if selected == "bow" and building.is_empty():
 		draw_circle(size / 2, 5, Color("10232b"), true, -1, true)
 		draw_circle(size / 2, 3, Color.WHITE if arrows else Color("ff795c"), true, -1, true)
 	var ink := Color("10232b99")
@@ -222,7 +261,15 @@ func _draw() -> void:
 	draw_line(Vector2(-14, 18), Vector2(14, 18), arrow, 3, true)
 	if nearby_action.is_valid():
 		_draw_action_button(nearby_center, nearby_label, false)
-	if selected != "":
+	for i in extra_actions.size():
+		var rect := _extra_rect(i)
+		draw_set_transform(rect.position)
+		draw_rect(Rect2(Vector2.ZERO, rect.size), Color("10232bdb"))
+		draw_rect(Rect2(Vector2.ZERO, rect.size), Color("ffce78"), false, 2)
+		draw_string(ThemeDB.fallback_font, Vector2(0, 27), extra_actions.keys()[i], HORIZONTAL_ALIGNMENT_CENTER, 82, 15, Color("fff1d6"))
+	if not building.is_empty():
+		_draw_action_button(action_center, "Cancel", false)
+	elif selected != "":
 		_draw_action()
 	_draw_inventory()
 
@@ -233,13 +280,13 @@ func _draw_action_button(center: Vector2, label: String, pressed: bool) -> void:
 	draw_circle(Vector2.ZERO, ACTION_RADIUS, Color("ffb456") if pressed else Color("10232bdb"), true, -1, true)
 	draw_circle(Vector2.ZERO, ACTION_RADIUS, cream, false, 2, true)
 	if label != "":
-		draw_string(ThemeDB.fallback_font, Vector2(-34, 6), label, HORIZONTAL_ALIGNMENT_CENTER, 68, 16,
+		draw_string(ThemeDB.fallback_font, Vector2(-34, 6), label, HORIZONTAL_ALIGNMENT_CENTER, 68, 13 if label.length() > 6 else 16,
 				Color("10232b") if pressed else cream)
 
 
 func _draw_action() -> void:
 	if selected in TOOLS:
-		var label := "Swing"
+		var label := axe_label if selected == "axe" else "Swing"
 		if selected == "fishing_pole":
 			label = "Cast" if fishing_state == "idle" else "Hook"
 		elif selected == "spear":
@@ -273,6 +320,8 @@ func set_inventory(resources: Dictionary, built: Array = []) -> void:
 	for kind in built:
 		if kind in TOOLS:
 			counts[kind] = 1
+	if inventory.get("axe", 0) == 0 and counts.has("axe") and selected.is_empty():
+		selected = "axe"
 	var gains := PackedStringArray()
 	slots = slots.filter(func(kind): return counts.get(kind, 0) > 0)
 	for kind in counts:
@@ -302,7 +351,7 @@ func _draw_inventory() -> void:
 		var font_size := 16
 		while font_size > 11 and font.get_string_size(pickup_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > width:
 			font_size -= 1
-		draw_set_transform(center)
+		draw_set_transform(center - (Vector2(0, 42) if slot_columns < slot_count else Vector2.ZERO))
 		draw_string_outline(font, Vector2(-width / 2, -88), pickup_text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, 5, Color("10232b"))
 		draw_string(font, Vector2(-width / 2, -88), pickup_text, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, cream)
 	var scale_factor := Vector2.ONE * (slot_spacing / 62)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { generateTrees, generateMounds, generateBoulders, dropWood } from './forest.js';
+import { generateTrees, generateMounds, generateBoulders, generateSites, chop, plant, grow } from './forest.js';
 
 test('starting forests always fit 18 trees with spacing and room for logs', () => {
   let seed = 99;
@@ -18,19 +18,45 @@ test('starting forests always fit 18 trees with spacing and room for logs', () =
   }
 });
 
-test('even one leftover log blocks that tree until a later sunrise', () => {
-  const trees = [{ x: 12, z: 0 }, { x: -12, z: 0 }];
+test('only a felled pine drops logs, and replanting speeds up regrowth', () => {
+  const tree = { x: 29.9, z: 0 };
   const drops = [];
-  const owners = new Map();
-  dropWood(trees, drops, owners, () => 0.99);
-  assert.equal(drops.length, 6);
-  for (const id of [0, 1, 3, 4, 5]) owners.set(id, 'player');
-  dropWood(trees, drops, owners, () => 0);
-  assert.equal(drops.length, 7);
-  assert.equal(drops[6].tree, 1);
-  owners.set(2, 'player');
-  dropWood(trees, drops, owners, () => 0.5);
-  assert.deepEqual(drops.slice(7).map(item => item.tree), [0, 0]);
+  const hit = () => chop(tree, 3, 10, drops, 10000, 30);
+  hit();
+  hit();
+  assert.equal(drops.length, 0);
+  assert.equal(plant(tree, 10), false);
+  hit();
+  assert.equal(hit(), false);
+  assert.equal(drops.length, 4);
+  assert.ok(drops.every(d => d.kind === 'wood' && Math.hypot(d.x, d.z) <= 29.51));
+  assert.equal(plant(tree, 20), true);
+  assert.equal(plant(tree, 22), false);
+  assert.equal(grow([tree], 64), false);
+  assert.equal(grow([tree], 65), true);
+  assert.deepEqual(tree, { x: 29.9, z: 0 });
+  hit();
+  hit();
+  hit();
+  assert.equal(grow([tree], 549), false);
+  assert.equal(grow([tree], 550), true);
+});
+
+test('every outer ring has a rabbit, a landmark with rare gear and a cache', () => {
+  const trees = generateTrees(5);
+  const sites = generateSites(trees, []);
+  assert.equal(sites.length, 12);
+  for (const site of sites) {
+    assert.equal(Math.ceil(Math.hypot(site.x, site.z) / 30), site.tier);
+    assert.ok(trees.every(t => Math.hypot(t.x - site.x, t.z - site.z) > 3));
+  }
+  for (let tier = 2; tier <= 5; tier++) {
+    const ring = sites.filter(s => s.tier === tier);
+    assert.equal(ring.length, 3);
+    assert.ok(ring.some(s => s.kind === 'rabbit' && s.name));
+    assert.ok(ring.some(s => ['cabin', 'tower'].includes(s.kind) && s.gear));
+    assert.ok(ring.some(s => s.kind === 'cache'));
+  }
 });
 
 test('clay spawns in the first two rings with room for logs and water', () => {
