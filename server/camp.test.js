@@ -6,6 +6,22 @@ import { party } from './playtest.js';
 const center = { x: 0, z: 0 };
 const options = { timeout: 7000 };
 
+test('each fire upgrade takes a larger shared harvest, including boosts at capacity', () => {
+  const camp = new Camp();
+  for (const [index, cost] of [8, 12, 16, 20].entries()) {
+    const threshold = camp.logs + cost;
+    assert.equal(camp.snapshot(false).nextTier, threshold);
+    for (let log = 1; log < cost; log++) camp.feed();
+    assert.equal(camp.tier, index + 1);
+    assert.equal(camp.fuel, camp.capacity);
+    camp.feed();
+    assert.equal(camp.tier, index + 2);
+    assert.equal(camp.edge, (index + 2) * 30);
+    assert.equal(camp.fuel, camp.capacity);
+  }
+  assert.equal(camp.snapshot(false).nextTier, 0);
+});
+
 test('storms, shelter, starvation, baking and repeated shared meals', () => {
   const camp = new Camp();
   const p = { ...center, hunger: 1, health: 100 };
@@ -60,7 +76,7 @@ test('only reachable sites pay out, a disconnected rabbit can be saved, camp bon
   await a.send('start');
   await a.act('visit', center, { id: 0 });
   assert.equal(a.state.camp.chests, 0);
-  await a.feed(3);
+  await a.upgradeFire();
   const [cabin, rabbit, cache] = a.state.sites;
   await a.act('visit', center, { id: cabin.id });
   assert.equal(a.state.camp.chests, 0);
@@ -102,7 +118,7 @@ test('three players build, tend the same fire through rain and win after three r
   const team = [await join(), await join(), await join()];
   const [a, b, c] = team;
   await a.send('start_short');
-  await a.feed(3);
+  await a.upgradeFire();
   await b.wood(8);
   const place = (id, targetX, targetZ) => b.act('craft', { x: targetX, z: targetZ }, { id, targetX, targetZ });
   await place('garden', 0, 3);
@@ -156,7 +172,10 @@ test('all four rescues and a bed accelerate a full expedition to a shared 99-day
   const a = await join();
   const b = await join();
   await a.send('start');
-  await a.feed(18);
+  for (let tier = 2; tier <= 5; tier++) {
+    await a.upgradeFire();
+    assert.equal(b.state.fireTier, tier);
+  }
   assert.equal(b.state.mapTier, 5);
   assert.equal(b.state.trees.length, 450);
   for (const s of a.state.sites) {
@@ -200,17 +219,18 @@ test('a cold upgraded fire keeps exploration open and relighting restores protec
   const a = await join();
   const b = await join();
   await a.send('start');
-  await a.feed(3);
+  await a.upgradeFire();
   await b.move({ x: 11, z: 0 });
-  await advance(275000 - time());
+  await advance(320000 - time());
   assert.equal(a.state.camp.fuel, 0);
   assert.equal(b.state.fireTier, 2);
   assert.equal(b.state.mapTier, 2);
   assert.equal(b.state.sites.length, 3);
   assert.equal(b.state.health, 100);
+  await a.wood(1);
   await advance(451000 - time());
   assert.equal(b.state.health, 98);
-  await a.act('feed', center);
+  await a.feed(1);
   assert.equal(b.state.camp.fuel, 90);
   await advance(10000);
   assert.equal(b.state.camp.fuel, 70);

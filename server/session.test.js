@@ -22,13 +22,18 @@ test('one HTTPS port serves the Web export and runs a leader-controlled lobby', 
   });
 
   for (const [path, type] of [
-    ['/', 'text/html'], ['/index.js', 'text/javascript'],
+    ['/', 'text/html'], ['/game.html', 'text/html'], ['/index.js', 'text/javascript'],
     ['/index.wasm', 'application/wasm'], ['/index.pck', 'application/octet-stream'],
     ['/project.godot', null], ['/..%2ftls%2fcamp.key', null],
   ]) {
     const [response] = await once(get('https://' + host + path, options), 'response');
     assert.equal(response.statusCode, type ? 200 : 404);
     if (type) assert.equal(response.headers['content-type'].split(';')[0], type);
+    if (type === 'text/html') {
+      let html = '';
+      for await (const chunk of response) html += chunk;
+      assert.match(html, path === '/' ? /<iframe [^>]*src="game\.html"/ : /<canvas id="canvas"/);
+    }
     response.destroy();
   }
 
@@ -143,15 +148,24 @@ test('chop together, claim one harvest, replant, share fuel and unlock a larger 
   await winner.move(beyond);
   assert.notEqual(helper.latest('pose').x, 42);
   await winner.act('feed', fire);
+  assert.equal(helper.state.camp.fuel, 270);
+  assert.equal(helper.state.fireTier, 1);
+  assert.equal(helper.state.camp.nextTier, 8);
+  await helper.feed(4);
+  assert.equal(winner.state.camp.logs, 7);
+  assert.equal(winner.state.mapTier, 1);
+  assert.equal(winner.state.sites.length, 0);
+  await helper.upgradeFire();
   assert.equal(helper.state.fireTier, 2);
   assert.equal(helper.state.mapTier, 2);
   assert.equal(helper.state.sites.length, 3);
-  assert.equal(helper.state.camp.fuel, 270);
+  assert.equal(helper.state.camp.fuel, 315);
+  assert.equal(winner.state.camp.nextTier, 20);
   assert.deepEqual(helper.state.trees, winner.state.trees);
   await winner.move({ ...beyond, y: 0.8, yaw: 1.2 });
   assert.deepEqual(helper.latest('pose'), { type: 'pose', id: winner.state.id, ...beyond, y: 0.8, yaw: 1.2 });
   await advance(45000);
-  assert.equal(helper.state.camp.fuel, 225);
+  assert.equal(helper.state.camp.fuel, 270);
   assert.equal(helper.state.trees.find(t => t.x === tree.x).regrow, undefined);
   const late = await join();
   assert.deepEqual(late.state.camp, winner.state.camp);
@@ -178,6 +192,8 @@ test('three idle players survive the gentle first night but cannot wait out 99 n
     assert.equal(p.state.health, 80);
     const deer = (await p.wait('wildlife')).animals.find(a => a.kind === 'deer');
     assert.equal(deer.chasing, false);
+    assert.equal(deer.watching, true);
+    assert.ok(Math.hypot(deer.x, deer.z) > 11);
   }
   await advance(70000);
   assert.equal(leader.state.health, 10);
@@ -206,7 +222,7 @@ test('workbench spends private materials once and shares tools, bed, deposits an
   const buyer = await join();
   const friend = await join();
   await buyer.send('start');
-  await buyer.feed(3);
+  await buyer.upgradeFire();
   await buyer.wood(12);
   await buyer.stones(4);
   const mound = buyer.state.mounds[0];
@@ -314,7 +330,7 @@ test('wildlife respects the fog, bites by day and stacks with night exposure', o
   const p = await join();
   await p.send('start');
   await p.move(home);
-  await p.feed(3);
+  await p.upgradeFire();
   await p.move(home);
   const wolves = await p.wait('wildlife');
   assert.deepEqual(wolves.animals, [{ id: 0, kind: 'wolf', ...home, chasing: true }]);
@@ -325,7 +341,10 @@ test('wildlife respects the fog, bites by day and stacks with night exposure', o
   assert.equal(p.state.health, 79);
   p.packets.length = 0;
   await p.move(fire);
-  assert.deepEqual((await p.wait('wildlife')).animals.map(a => a.kind), ['deer']);
+  // The forest view (wolf and possibly the approaching deer) can arrive
+  // just after the bite. Wait for the update from back at camp.
+  const back = await p.wait('wildlife', view => !view.animals.some(a => a.kind === 'wolf'));
+  assert.deepEqual(back.animals.map(a => a.kind), ['deer']);
 });
 
 test('later hunts warn only the target and retreat when the player reaches firelight', options, async t => {
@@ -333,9 +352,9 @@ test('later hunts warn only the target and retreat when the player reaches firel
   const a = await join();
   const b = await join();
   await a.send('start');
-  await a.feed(3);
+  await a.upgradeFire();
   await advance(270000 - time());
-  await a.feed(4);
+  await a.upgradeFire();
   await advance(464000 - time());
   await a.move({ x: 13, z: 0 });
   await b.move({ x: 12, z: 0 });
@@ -363,12 +382,12 @@ test('carry, drop, spectator movement, immediate camp revival and field bandages
   const helper = await join();
   const third = await join();
   await fallen.send('start');
-  await helper.feed(3);
+  await helper.upgradeFire();
   const spot = { x: 0, z: 16 };
   await fallen.move(spot);
   await third.move(spot);
   await advance(270000 - time());
-  await helper.feed(4);
+  await helper.upgradeFire();
   await advance(455000 - time());
   const bodies = () => helper.state.items.filter(i => i.kind === 'body');
   assert.deepEqual(bodies().map(i => i.playerId), [1, 3]);

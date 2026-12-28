@@ -76,8 +76,38 @@ export function stepAnimals(animals, players, now, delta) {
 }
 
 export function nearbyAnimals(animals, player) {
-  return animals.filter(a => distance(a, player) < 18)
-    .map(({ id, kind, x, z, target }) => ({ id, kind, x, z, chasing: target === player.id }));
+  // Everyone at camp should see the approach, even from the far side of the ring.
+  return animals.filter(a => distance(a, player) < (a.gentle ? 40 : 18))
+    .map(({ id, kind, x, z, target, gentle }) => ({
+      id, kind, x, z, chasing: target === player.id, ...(gentle && { watching: true }),
+    }));
+}
+
+const approachStart = 24;
+const deerClearance = 1.3; // Leave the muzzle and antlers outside the dots too.
+
+function spawnWatcher(trees, ponds) {
+  // Prefer the woods in front of the starting camera. Check the whole walk
+  // to the smallest ring, so a mid-visit upgrade can use the same path.
+  const deer = { id: -1, kind: 'deer', gentle: true, dx: 0, dz: -1 };
+  let best = Infinity;
+  for (let i = 0; i < 36; i++) {
+    const angle = i * Math.PI / 18;
+    const dx = Math.sin(angle);
+    const dz = -Math.cos(angle);
+    // Aim 60 degrees off center, clear of the fire and the central HUD.
+    const score = Math.abs(dz + 0.5);
+    if (score >= best) continue;
+    const blocks = obstacle => {
+      const along = Math.max(10, Math.min(approachStart, obstacle.x * dx + obstacle.z * dz));
+      return Math.hypot(obstacle.x - along * dx, obstacle.z - along * dz) < (obstacle.radius ?? 1) + 1;
+    };
+    if (!trees.some(blocks) && !ponds.some(blocks)) {
+      best = score;
+      Object.assign(deer, { dx, dz });
+    }
+  }
+  return deer;
 }
 
 // One roaming deer per session. Missed checks never queue up additional hunts.
@@ -92,21 +122,31 @@ export class NightHunt {
     }
   }
 
+  keepOutside(safeRadius) {
+    const deer = this.deer;
+    if (!deer || !safeRadius) return;
+    const radius = Math.hypot(deer.x, deer.z);
+    const limit = safeRadius + deerClearance;
+    if (radius >= limit) return;
+    deer.x = radius ? deer.x * limit / radius : 0;
+    deer.z = radius ? deer.z * limit / radius : -limit;
+  }
+
   step(players, now, delta, nightStart, safeRadius, trees, ponds, gentle = false, edge = mapTier * 30) {
     if (nightStart === null) {
       this.deer = null;
       return false;
     }
     if (gentle) {
-      // Even a group staying by the fire gets to meet the deer.
+      if (!this.deer?.gentle) this.deer = spawnWatcher(trees, ponds);
       const time = (now - nightStart) / 1000;
-      this.deer = {
-        id: -1, kind: 'deer', gentle: true,
-        x: 6 * Math.sin(time * 0.22), z: -6 + Math.cos(time * 0.22),
-      };
+      const radius = Math.max(safeRadius + 1.8, approachStart - time * 1.2);
+      this.deer.x = this.deer.dx * radius;
+      this.deer.z = this.deer.dz * radius;
       return false;
     }
     if (this.deer?.gentle) this.deer = null;
+    this.keepOutside(safeRadius);
     const check = nightStart + Math.floor((now - nightStart) / 15000) * 15000;
     if (check > nightStart && check > this.lastCheck) {
       this.lastCheck = check;
@@ -144,11 +184,7 @@ export class NightHunt {
     const fraction = Math.min(1, delta * 6 / d);
     deer.x += (target.x - deer.x) * fraction;
     deer.z += (target.z - deer.z) * fraction;
-    const radius = Math.hypot(deer.x, deer.z);
-    if (radius < safeRadius) {
-      deer.x *= safeRadius / radius;
-      deer.z *= safeRadius / radius;
-    }
+    this.keepOutside(safeRadius);
     return false;
   }
 }
@@ -161,7 +197,7 @@ function spawnDeer(target, safeRadius, trees, ponds, edge) {
     const angle = outward + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 12;
     const point = { x: target.x + 10 * Math.cos(angle), z: target.z + 10 * Math.sin(angle) };
     const radius = Math.hypot(point.x, point.z);
-    if (radius <= safeRadius || radius > edge) continue;
+    if (radius < safeRadius + deerClearance || radius > edge) continue;
     Object.assign(deer, point);
     if (!trees.some(t => distance(t, point) < 1) &&
         !ponds.some(p => distance(p, point) < p.radius + 0.5)) break;

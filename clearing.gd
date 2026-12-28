@@ -66,6 +66,7 @@ var flights := {}
 var thrust := 0.0
 var animals := {}
 var destinations := {}
+var deer_watching := false
 var threat := ""
 var items_in_world: Array = []
 var drop_center := Vector2.ZERO
@@ -396,15 +397,47 @@ func _move_animals(delta: float) -> void:
 	for id in animals:
 		var body: Node3D = animals[id]
 		var goal: Vector3 = destinations[id]
-		if body.position.distance_squared_to(goal) > 0.0001:
+		var moving := body.position.distance_squared_to(goal) > 0.0001
+		if id == -1 and deer_watching:
+			body.position = body.position.lerp(goal, 1.0 - exp(-9.0 * delta))
+			_watch_camp(body, delta)
+		elif moving:
 			body.look_at(goal)
-			var speed := 8.0 if body.has_meta("limbs") else 4.5
+			var speed := 8.0 if id == -1 else 4.5
 			body.position = body.position.move_toward(goal, speed * delta)
-			if body.has_meta("limbs"):
-				var stride := sin(Time.get_ticks_msec() * 0.016) * 0.65
-				for limb in body.get_meta("limbs"):
-					limb.rotation.x = stride
-					stride = -stride
+		if id == -1:
+			_keep_deer_outside(body)
+			var step := 0.0
+			if moving:
+				step = sin(Time.get_ticks_msec() * 0.005) * 0.28 if deer_watching else sin(Time.get_ticks_msec() * 0.016) * 0.65
+			for limb in body.get_meta("limbs"):
+				limb.rotation.x = lerpf(limb.rotation.x, step, minf(1, delta * 22))
+				step = -step
+
+
+func _keep_deer_outside(body: Node3D) -> void:
+	# The ring can grow or relight between wildlife updates. Also guard the
+	# straight line between samples during a chase around the edge.
+	if safe_ring.visible and body.position.length() < safe_radius + 1.3:
+		var outward := body.position.normalized() if not body.position.is_zero_approx() else Vector3.FORWARD
+		body.position = outward * (safe_radius + 1.3)
+
+
+func _watch_camp(body: Node3D, delta: float) -> void:
+	body.look_at(Vector3.ZERO)
+	var focus := Vector3.ZERO
+	var nearest := INF
+	for pose in poses.values() + [player.position]:
+		var point := Vector3(pose.x, 0, pose.z)
+		var d := point.distance_squared_to(body.position)
+		if point.length() <= safe_radius and d < nearest:
+			focus = point
+			nearest = d
+	var direction := body.to_local(focus)
+	var head: Node3D = body.get_meta("head")
+	var angle := clampf(atan2(-direction.x, -direction.z), -0.68, 0.68)
+	head.rotation.y = lerp_angle(head.rotation.y, angle, 1.0 - exp(-3.0 * delta))
+	head.rotation.z = 0.10 * sin(Time.get_ticks_msec() * 0.0009)
 
 
 func sync_items(items: Array, radius: float, elapsed_ms := 0.0) -> void:
@@ -658,6 +691,8 @@ func set_vitals(data: Dictionary) -> void:
 	var fuel := int(camp.get("fuel", 90))
 	fire.set_fuel(fuel, fire_tier)
 	safe_ring.visible = fuel > 0
+	if animals.has(-1):
+		_keep_deer_outside(animals[-1])
 	hud.queue_redraw()
 
 
@@ -878,6 +913,7 @@ func sync_workbench(data: Dictionary) -> void:
 
 func sync_animals(snapshot: Array) -> void:
 	threat = ""
+	deer_watching = false
 	destinations.clear()
 	for animal in snapshot:
 		var id := int(animal.id)
@@ -889,6 +925,11 @@ func sync_animals(snapshot: Array) -> void:
 			body.position = goal
 			body.rotation.y = id * 2.4
 			animals[id] = body
+		if animal.kind == "deer":
+			deer_watching = animal.get("watching", false)
+			_keep_deer_outside(animals[id])
+			if deer_watching:
+				_watch_camp(animals[id], 0.0)
 		if animal.chasing:
 			if animal.kind == "deer" or threat not in ["Bear", "Deer"]:
 				threat = animal.kind.capitalize()
@@ -935,9 +976,13 @@ func _deer() -> Node3D:
 	var bone := "efd9aa"
 	_box(body, Vector3(0.68, 1.08, 0.45), Vector3(0, 1.7, 0), fur)
 	_box(body, Vector3(0.32, 0.68, 0.33), Vector3(0, 2.3, -0.09), fur)
-	_box(body, Vector3(0.52, 0.62, 0.53), Vector3(0, 2.72, -0.21), bone)
-	_box(body, Vector3(0.36, 0.29, 0.48), Vector3(0, 2.56, -0.62), bone)
-	_box(body, Vector3(0.27, 0.16, 0.1), Vector3(0, 2.6, -0.86), "241c24")
+	var head := Node3D.new()
+	head.position = Vector3(0, 2.72, -0.21)
+	body.add_child(head)
+	body.set_meta("head", head)
+	_box(head, Vector3(0.52, 0.62, 0.53), Vector3.ZERO, bone)
+	_box(head, Vector3(0.36, 0.29, 0.48), Vector3(0, -0.16, -0.41), bone)
+	_box(head, Vector3(0.27, 0.16, 0.1), Vector3(0, -0.12, -0.65), "241c24")
 	for side: float in [-1.0, 1.0]:
 		var leg := Node3D.new()
 		var arm := Node3D.new()
@@ -948,12 +993,12 @@ func _deer() -> Node3D:
 		limbs.append_array([leg, arm] if side < 0 else [arm, leg])
 		_box(leg, Vector3(0.2, 1.24, 0.23), Vector3(0, -0.62, 0), fur)
 		_box(arm, Vector3(0.17, 1.35, 0.2), Vector3(0, -0.67, 0), fur)
-		_box(body, Vector3(0.13, 0.1, 0.05), Vector3(side * 0.15, 2.8, -0.49), "ff3025")
-		body.get_child(-1).material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_box(body, Vector3(0.11, 1.12, 0.11), Vector3(side * 0.59, 3.32, -0.15), bone)
-		body.get_child(-1).rotation.z = -side * 0.85
+		_box(head, Vector3(0.13, 0.1, 0.05), Vector3(side * 0.15, 0.08, -0.28), "ff3025")
+		head.get_child(-1).material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_box(head, Vector3(0.11, 1.12, 0.11), Vector3(side * 0.59, 0.60, 0.06), bone)
+		head.get_child(-1).rotation.z = -side * 0.85
 		for tine in 3:
-			_box(body, Vector3(0.08, 0.46, 0.08), Vector3(side * (0.38 + tine * 0.28), 3.34 + tine * 0.24, -0.15), bone)
+			_box(head, Vector3(0.08, 0.46, 0.08), Vector3(side * (0.38 + tine * 0.28), 0.62 + tine * 0.24, 0.06), bone)
 	body.set_meta("limbs", limbs)
 	return body
 

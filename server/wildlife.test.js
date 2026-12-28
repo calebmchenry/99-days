@@ -51,6 +51,56 @@ test('pursuit is shared, targets the closest survivor and stops at the species b
   }
 });
 
+test('the first visitor walks a clear path, watches from outside each ring and leaves at dawn', () => {
+  const hunt = new NightHunt();
+  const trees = [{ x: 15.6, z: -9 }];
+  const ponds = [{ x: -15.6, z: -9, radius: 4 }];
+  const players = [{ id: 1, x: 0, z: 0, health: 100 }, { id: 2, x: 12, z: 0, health: 100, exposed: true }];
+  let ring = 10;
+  const tick = ms => {
+    assert.equal(hunt.step(players, ms, 0.25, 0, ring, trees, ponds, true, 30), false);
+    const deer = hunt.deer;
+    assert.ok(Math.hypot(deer.x - trees[0].x, deer.z - trees[0].z) >= 2);
+    assert.ok(Math.hypot(deer.x - ponds[0].x, deer.z - ponds[0].z) >= 5);
+    for (const player of players) {
+      const [seen] = nearbyAnimals([deer], player);
+      assert.ok(seen.watching && !seen.chasing);
+      assert.equal(player.health, 100);
+    }
+    return Math.hypot(deer.x, deer.z);
+  };
+  let distance = tick(0);
+  assert.ok(distance > 22 && distance < 30);
+  for (let ms = 250; ms <= 12000; ms += 250) {
+    const next = tick(ms);
+    assert.ok(next <= distance && next >= distance - 0.31 && next > ring + 1);
+    distance = next;
+  }
+  assert.ok(distance < ring + 2);
+  assert.equal(tick(20000), distance);
+  for (ring = 11; ring <= 14; ring++) {
+    hunt.keepOutside(ring);
+    assert.ok(Math.hypot(hunt.deer.x, hunt.deer.z) > ring + 1);
+    assert.ok(tick(30000 + ring * 1000) > ring + 1);
+  }
+  hunt.step(players, 90000, 0.25, null, 14, trees, ponds);
+  assert.equal(hunt.deer, null);
+});
+
+test('relighting and expanding the ring keep a hunting deer out of firelight', () => {
+  const hunt = new NightHunt();
+  const target = { id: 1, health: 100, exposed: true, x: 0, z: 0 };
+  for (let ms = 15000; ms < 17000; ms += 250) hunt.step([target], ms, 0.25, 0, 0, [], []);
+  assert.ok(Math.hypot(hunt.deer.x, hunt.deer.z) < 10);
+  hunt.keepOutside(10);
+  assert.ok(Math.hypot(hunt.deer.x, hunt.deer.z) > 11);
+  target.x = -20;
+  for (let ms = 17000; ms < 21000; ms += 250) {
+    hunt.step([target], ms, 0.25, 0, 14, [], []);
+    assert.ok(Math.hypot(hunt.deer.x, hunt.deer.z) > 15);
+  }
+});
+
 test('one deer checks every 15 seconds, locks on, retreats and hunts again', () => {
   const hunt = new NightHunt();
   const first = { id: 1, health: 100, exposed: false, x: 12, z: 0 };

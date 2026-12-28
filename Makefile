@@ -8,6 +8,8 @@ web:
 	mkdir -p build/web
 	touch build/.gdignore
 	"$(GODOT)" --headless --export-release Web build/web/index.html
+	mv build/web/index.html build/web/game.html
+	cp web/index.html build/web/index.html
 
 server/node_modules/.package-lock.json: server/package.json server/package-lock.json
 	npm ci --prefix server

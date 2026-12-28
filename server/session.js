@@ -237,6 +237,7 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     if (!pay(peer, { wood: 1 })) return note(peer, 'Chop a pine for firewood');
     const tier = camp.tier;
     camp.feed();
+    hunt.keepOutside(camp.safeRadius);
     if (camp.tier > tier) announce('Fire tier ' + camp.tier + ' · Forest open to ' + camp.edge + ' m');
     for (const player of participants) {
       if (player.health && player.socket) checkCamp(player);
@@ -726,8 +727,9 @@ export function createSession(tls, now = () => performance.now(), populate = spa
     const vulnerable = players.filter(p => lastTick >= p.protectedUntil);
     const wildlife = animals.filter(a => visible(a.home));
     const damaged = stepAnimals(wildlife, vulnerable, time, delta);
+    // The first visitor keeps its distance even while the fire is out.
     const deerHit = hunt.step(vulnerable, time, delta, time >= nightStart ? nightStart : null,
-      camp.safeRadius, trees, ponds, cycle === 0, camp.edge);
+      cycle === 0 ? camp.ringRadius : camp.safeRadius, trees, ponds, cycle === 0, camp.edge);
     wildlife.push(...camp.raiders);
     if (hunt.deer) wildlife.push(hunt.deer);
     lastMove = time;

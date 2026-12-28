@@ -6,7 +6,7 @@ const MINT := Color("88efce")
 const PINK := Color("ffafe3")
 const ALERT := Color("ff806b")
 const INK := Color("10232bee")
-const EVENTS := {"deer": "Curious deer", "rain": "Rainstorm", "raid": "North raid", "pack": "Eastern wolves"}
+const EVENTS := {"deer": "Night deer", "rain": "Rainstorm", "raid": "North raid", "pack": "Eastern wolves"}
 
 var world: Node3D
 var ground := Vector2.ZERO
@@ -130,16 +130,17 @@ func _hint(camp: Dictionary) -> String:
 		return "Walk to a pine · Chop %d times" % camp.chops
 	if night:
 		match camp.event:
-			"deer": return "The deer is friendly tonight"
+			"deer": return "The deer is watching from the trees"
 			"rain": return "Shelter keeps the fire dry" if camp.sheltered else "Rain burns fuel twice as fast"
 			"raid": return "Guard the fire · Axe the wolves"
 			"pack": return "Wolves from the east · Use your axe"
 	if camp.fuel <= 60:
 		return "Low fire · Feed another log"
-	if camp.logs < 3:
-		return "Feed 1 more log to open the woods" if camp.logs == 2 else "Feed 2 more logs to open the woods"
 	if world.controls.inventory.get("fish", 0):
 		return "Cook fish at the fire or oven"
+	if world.fire_tier == 1 and camp.nextTier:
+		var remaining := int(camp.nextTier - camp.logs)
+		return "1 more log to open the woods" if remaining == 1 else "%d more logs to open the woods" % remaining
 	if not world.near_site.is_empty():
 		if world.near_site.kind == "rabbit":
 			return "Take %s home · Tap Rescue" % world.near_site.name
@@ -213,7 +214,7 @@ func _draw() -> void:
 	_text(heading, timer, width, 17)
 	_text(countdown, timer + Vector2(0, 22), width, 15)
 	_map(world.controls.map_center, 42, false)
-	var line := minf(348, size.x - 120)
+	var line := minf(294, size.x - 120)
 	var middle := Vector2(maxf(110 + line / 2, size.x / 2), 70)
 	draw_rect(Rect2(middle - Vector2(line / 2, 13), Vector2(line, 48)), Color("10232bcc"))
 	var hint := _hint(camp)

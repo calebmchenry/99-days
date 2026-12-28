@@ -30,7 +30,7 @@ test('tier 3 shares repeatable ammo, attacks and kills across sockets', { timeou
   const a = await join();
   const b = await join();
   await a.send('start');
-  await a.feed(3);
+  await a.upgradeFire();
   await a.wood(18);
   await a.stones(5);
   await a.craft('upgrade_3');

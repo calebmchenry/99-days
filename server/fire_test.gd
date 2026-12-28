@@ -69,4 +69,24 @@ func _initialize() -> void:
 	check(world.threat == "" and world.animals[-1].position.x > 104, "Show retreat without warning")
 	world.sync_animals([])
 	check(world.animals.is_empty(), "Remove distant animals")
+	world.player.position = Vector3(3, 0, 0)
+	world.controls.movement = Vector2.ZERO
+	deer.watching = true
+	deer.x = 0
+	deer.z = -24
+	world.sync_animals([deer])
+	var visitor: Node3D = world.animals[-1]
+	check(visitor.basis.z.dot(visitor.position.normalized()) > 0.99, "Face the camp even before the first step")
+	deer.z = -11.8
+	world.sync_animals([deer])
+	for i in 60:
+		world._physics_process(1.0 / 60)
+	check(visitor.position.length() < 12 and visitor.position.length() > 11, "Stop beyond the dotted ring")
+	var head: Node3D = visitor.get_meta("head")
+	check(absf(head.rotation.y) > 0.1, "The watcher looks toward a camper")
+	session.fireTier = 5
+	game._show_session(session)
+	check(visitor.position.length() > 15, "Expanding fire moves the deer before another wildlife packet arrives")
+	world._physics_process(0.1)
+	check(visitor.position.length() > 15, "Old movement samples cannot pull it into the firelight")
 	quit(1 if failed else 0)

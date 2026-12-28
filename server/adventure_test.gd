@@ -26,7 +26,7 @@ func _initialize() -> void:
 	game.mode_button.pressed.emit()
 	check(not game.short_run, "Leader can choose the long run")
 	var camp := {
-		"fuel": 0, "capacity": 270, "logs": 0, "nextTier": 3, "chops": 3, "short": true,
+		"fuel": 0, "capacity": 270, "logs": 0, "nextTier": 8, "chops": 3, "short": true,
 		"days": 0, "nights": 0, "gain": 1, "milestone": 0, "event": "deer",
 		"bandages": 2, "meals": 0, "rescued": 0, "cooked": 0, "chests": 0,
 		"gear": [], "structures": [], "sheltered": false,
@@ -81,8 +81,14 @@ func _initialize() -> void:
 	touch(pad.nearby_center)
 	check(requests.back() == ["feed", {}], "Send one feed request")
 	camp.fuel = 270
-	camp.logs = 3
-	camp.nextTier = 7
+	camp.logs = 4
+	game._show_session(session.duplicate(true))
+	world._physics_process(0.01)
+	check(pad.nearby_label == "Boost" and hud._hint(camp) == "4 more logs to open the woods", "Full fire still needs another pine")
+	camp.logs = 7
+	check(hud._hint(camp) == "1 more log to open the woods", "Show the final log before an upgrade")
+	camp.logs = 8
+	camp.nextTier = 20
 	camp.capacity = 315
 	camp.meals = 2
 	session.fireTier = 2

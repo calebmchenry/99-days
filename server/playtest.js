@@ -19,9 +19,20 @@ export async function party(t, populate = () => []) {
     server.close();
   });
 
-  async function ping(socket) {
-    socket.ping();
-    await once(socket, 'pong');
+  // Concurrent actions can have several barriers in flight on the same socket.
+  // An earlier pong must not release a later action before its update arrives.
+  let sequence = 0;
+  function ping(socket) {
+    const tag = String(++sequence);
+    return new Promise(resolve => {
+      function onPong(data) {
+        if (data.toString() !== tag) return;
+        socket.off('pong', onPong);
+        resolve();
+      }
+      socket.on('pong', onPong);
+      socket.ping(tag);
+    });
   }
 
   async function sync() {
@@ -75,6 +86,12 @@ export async function party(t, populate = () => []) {
         await this.wood(count);
         for (let i = 0; i < count; i++) await this.act('feed', { x: 0, z: 1 });
       },
+      async upgradeFire() {
+        const { nextTier, logs } = this.state.camp;
+        assert.ok(nextTier > logs, 'Fire is already at the last tier');
+        await this.feed(nextTier - logs);
+        assert.equal(this.state.camp.logs, nextTier);
+      },
       async stones(count) {
         for (let i = 0; i < count; i++) await this.act('collect', this.state.items.find(d => d.smallRock));
       },
@@ -87,9 +104,10 @@ export async function party(t, populate = () => []) {
         }
       },
       latest(type) { return this.packets.findLast(p => p.type === type); },
-      async wait(type) {
-        while (!this.latest(type)) await once(socket, 'message');
-        return this.latest(type);
+      async wait(type, matches = () => true) {
+        let packet;
+        while (!(packet = this.latest(type)) || !matches(packet)) await once(socket, 'message');
+        return packet;
       },
     };
     socket.on('message', msg => {

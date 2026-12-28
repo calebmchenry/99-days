@@ -23,7 +23,8 @@ export const recipes = [
   { id: 'arrows', tier: 3, wood: 1, stone: 1, count: 6 },
 ];
 
-const upgrades = [3, 7, 12, 18];
+// Four logs per pine. Each upgrade costs another 2, 3, 4, then 5 whole trees.
+const upgrades = [8, 20, 36, 56];
 const milestones = [1, 3, 10, 25, 50, 75, 99];
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const radius = point => Math.hypot(point.x, point.z);
@@ -50,7 +51,8 @@ export class Camp {
 
   get tier() { return 1 + upgrades.filter(count => this.logs >= count).length; }
   get capacity() { return 270 + 45 * (this.tier - 1); }
-  get safeRadius() { return this.fuel ? 9 + this.tier : 0; }
+  get ringRadius() { return 9 + this.tier; }
+  get safeRadius() { return this.fuel ? this.ringRadius : 0; }
   get edge() { return 30 * this.tier; }
   get event() {
     if (!this.nights) return 'deer';

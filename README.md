@@ -30,10 +30,10 @@ This exports the single-threaded Web build to `build/web`, installs server depen
 1. Allow incoming connections on the laptop if prompted. Use a trusted network where devices can reach each other. The server listens on all IPv4 interfaces and anyone who can reach it can join.
 2. On each phone, open the printed **Network** URL for the laptop's Wi-Fi address. On the laptop you can use the **Laptop** URL.
 3. Godot requires a secure browser context. The server generates a self-signed development certificate under `build/tls`. Expect a certificate warning on first visit. Only proceed for your own verified laptop address. Devices that block exceptions need a trusted certificate.
-4. Tap **Join** on one device. That player becomes the lobby leader. Tap **Join** on the other device and check that both screens list both players. Only the leader should see **Start**.
+4. Hold your phone sideways and tap **Join**. The game requests fullscreen landscape on supported phones. If your browser stays upright, the game rotates inside the page. Turn the top of the phone to the left. The first person to join becomes the lobby leader. Tap **Join** on the other device and check that both screens list both players. Only the leader should see **Start**.
 5. The leader can tap the mode selector above **Start** to switch between **3 nights** and **99 days**. The short run is selected by default. Tap **Start** and check that everyone sees Day 1, the same countdown and teammates with distinct colors and names.
 6. Have two players swing at the same pine. Check that it falls once, the logs disappear for everyone as they are collected, and the same fire lights up on every screen.
-7. Compare the fuel meter, the red help marker when a teammate falls, the map when the forest expands, and the sunrise recap. For a reconnect check, interrupt Wi-Fi briefly on just one device while the others stay in the game.
+7. Turn a phone with rotation lock on and off. Try walking, turning the camera and opening the map in landscape. Check that the game stays connected. Compare the fuel meter, the red help marker when a teammate falls, the map when the forest expands, and the sunrise recap. For a reconnect check, interrupt Wi-Fi briefly on just one device while the others stay in the game.
 
 If the leader leaves before starting, the next player becomes leader. Late arrivals enter an active game immediately. During a run, keep the game tab open if Wi-Fi drops. The game retries automatically, and teammates can see who is offline. For 60 seconds after the server detects a disconnect, you keep your player number, health, hunger and supplies. Living players return beside the fire. If a carrier disconnects, any passengers and lost rabbits remain at the last reported position for another player to help. The clock keeps running even if everyone briefly disconnects. Closing all tabs resets an active run once the last reservation expires. Reloading the page or reconnecting after the timeout joins as a new player.
 
@@ -45,8 +45,8 @@ Each day lasts three minutes and each night lasts 90 seconds. Dusk and dawn take
 
 | When | What to try together |
 | --- | --- |
-| Day 1 | One player chops while another gathers the logs. Feed three logs into the cold fire. Build a map and fishing pole with the next harvest. Stay near the fire and meet the curious deer. |
-| Day 2 | Visit the gold square on the map for a cabin chest. Have another player catch fish and cook. Feed the fire again and build a shelter before the rain. |
+| Day 1 | One player chops while another gathers logs. Feed three to light and fill the fire. Build a map and fishing pole. Work toward eight logs fed and watch for the deer beyond the firelight. |
+| Day 2 | Finish the first fire upgrade to open the cabin trail. Visit the gold square on the map for a chest while someone catches fish and cooks. Feed the fire again and build a shelter before the rain. |
 | Day 3 | Find the pink diamond, rescue Pip and return to the lit circle. Place a wall or trap north of the fire. Guard the fire with axes until dawn. |
 
 In **99 days**, each sunrise earns one day, plus one for the shared bed and one per rabbit saved. All four rescues and the bed earn six days per sunrise. The HUD celebrates milestones along the way. In **3 nights**, the same bonuses count toward the group's score and all three nights still play out.
@@ -64,15 +64,17 @@ In **99 days**, each sunrise earns one day, plus one for the shared bed and one 
 
 Everyone starts with an axe and the fire starts cold. Stand within 2.5 meters of a pine and land three hits. Teammates can combine swings. Each fallen tree releases four logs. Walk over the logs once they land. **Plant** at a stump to grow a replacement in 45 seconds. Untended stumps regrow after nine minutes.
 
-Stand within 3 meters of the fire and tap **Light** or **Feed**. Each log adds up to 90 seconds of fuel. Near capacity, **Boost** puts the log toward the next tier. The fuel bar shows the remaining supply at the normal burn rate. At zero fuel the flames and dotted safe circle disappear. Relight the fire to restore protection. Unlocked forest stays open.
+Stand within 3 meters of the fire and tap **Light** or **Feed**. Each log adds up to 90 seconds of fuel. The fuel bar shows the remaining supply at the normal burn rate. At zero fuel the flames and dotted safe circle disappear. Relight the fire to restore protection. Unlocked forest stays open.
+
+The log counter tracks the whole group's contributions for the run. **Boost** lets you keep adding logs toward an upgrade when the fire is nearly full. The first upgrade takes two pines' worth of logs. The next three upgrades cost another three, four and five pines respectively.
 
 | Fire tier | Total logs fed | Fuel capacity | Lit circle | Open forest |
 | --- | ---: | ---: | ---: | ---: |
 | 1 | 0 | 270 s | 10 m | 30 m |
-| 2 | 3 | 315 s | 11 m | 60 m |
-| 3 | 7 | 360 s | 12 m | 90 m |
-| 4 | 12 | 405 s | 13 m | 120 m |
-| 5 | 18 | 450 s | 14 m | 150 m |
+| 2 | 8 | 315 s | 11 m | 60 m |
+| 3 | 20 | 360 s | 12 m | 90 m |
+| 4 | 36 | 405 s | 13 m | 120 m |
+| 5 | 56 | 450 s | 14 m | 150 m |
 
 Each new run generates 450 pines across the five rings. Fog and the server limit movement and gathering to the open forest. The workbench has its own upgrade track.
 
@@ -93,7 +95,9 @@ Tap **Rescue** at a rabbit and walk back into the lit circle. Each player can es
 
 ## Surviving the night
 
-Everyone starts with 100 HP and 100 food. Exposure outside the lit circle costs 1 HP per second on the first night and 2 HP per second thereafter. When the fire is out the whole camp is exposed. The deer visits without hurting anyone on the first night. On later nights it checks every 15 seconds for a living player outside firelight. It runs a little faster than you, hits for 20 HP and retreats when you reach safety.
+Everyone starts with 100 HP and 100 food. Exposure outside the lit circle costs 1 HP per second on the first night and 2 HP per second thereafter. When the fire is out the whole camp is exposed.
+
+On the first night, the deer approaches from 24 meters away. It stops just outside the dots and watches the group until dawn. It keeps its distance even if the fire goes out or the ring grows. On later nights it checks every 15 seconds for a living player outside firelight. It runs a little faster than you, hits for 20 HP and retreats when you reach safety.
 
 After the first night, events rotate between rain, a raid from the north and a wolf pack from the east. Rain doubles the burn rate unless the group builds a shelter. During a raid, each wolf that reaches the fire drains 60 seconds of fuel. Pack wolves hunt survivors around camp. Two hits with the starter axe can stop an attacking camp wolf. Place traps and walls on its approach.
 
